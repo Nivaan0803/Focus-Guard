@@ -152,7 +152,23 @@ export class TrainedTree {
 }
 
 /* distraction_model.py:156-168 */
-export async function loadModel(url = "data/distraction_tree.json") {
+export async function loadModel(url = "data/distraction_tree.json", { signals } = {}) {
+  /* A task may declare that a whole signal group is meaningless for it. The
+   * own-work session does: the participant works in a different window, so
+   * task_tab_active is false for the entire hour and false means "working"
+   * there, the inverse of every other task. Left in, the tab rules would fire
+   * continuously and the verdict would be noise.
+   *
+   * A restriction forces the heuristic tree even when a trained one exists. A
+   * trained tree is a single fitted structure over all twelve features and
+   * cannot have one group masked out of it after the fact - the splits above
+   * a removed feature still route every row. Quietly serving a model that
+   * reads a feature the task declared invalid would be worse than using the
+   * readable fallback, so this chooses the fallback and says why.
+   */
+  const restricted = Array.isArray(signals) && signals.length < SIGNAL_GROUPS.length;
+  if (restricted) return new HeuristicTree(signals);
+
   try {
     const res = await fetch(url, { cache: "no-cache" });
     if (!res.ok) return new HeuristicTree();

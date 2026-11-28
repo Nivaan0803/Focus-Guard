@@ -48,6 +48,15 @@ const FEATURE_COLUMNS = [
   "label",
 ];
 
+/* Own-work sessions have no performance measure at all, so they get their
+ * own export rather than being squeezed into one shaped for a scored task.
+ * mw_rate is the outcome here: a direct report of mind-wandering. */
+const OWNWORK_COLUMNS = [
+  "finished", "participant", "condition", "minutes", "work_category",
+  "probes_shown", "probes_answered", "mw_rate",
+  "seconds_away", "times_left", "self_rating", "wall_seconds", "probe_seconds",
+];
+
 const SART_COLUMNS = [
   "finished", "participant", "condition", "minutes",
   "sart_trials", "sart_targets", "sart_go_trials", "sart_dropped_trials",
@@ -181,6 +190,31 @@ export default async function handler(req, res) {
         probe_seconds: fixed(r.probe_seconds, 1),
       }));
       return send(res, "results_sart.csv", csv(SART_COLUMNS, out));
+    }
+
+    if (kind === "study_ownwork") {
+      const { rows } = await q.query(
+        `SELECT * FROM sessions
+         WHERE task_type = 'ownwork'
+           AND ($1::text IS NULL OR participant = $1)
+         ORDER BY participant, condition, finished`,
+        [participant]);
+      const out = rows.map((r) => ({
+        finished: r.finished,
+        participant: r.participant,
+        condition: r.condition,
+        minutes: g(r.minutes),
+        work_category: r.work_category ?? "",
+        probes_shown: r.probes_shown,
+        probes_answered: r.probes_answered,
+        mw_rate: fixed(r.mw_rate, 4),
+        seconds_away: fixed(r.seconds_away, 1),
+        times_left: r.times_left,
+        self_rating: r.self_rating ?? "",
+        wall_seconds: fixed(r.wall_seconds, 1),
+        probe_seconds: fixed(r.probe_seconds, 1),
+      }));
+      return send(res, "results_ownwork.csv", csv(OWNWORK_COLUMNS, out));
     }
 
     if (kind === "features") {

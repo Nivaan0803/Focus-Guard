@@ -18,7 +18,14 @@ const CHUNK = 500;
  * labels are not collected exclusively under the intervention being measured.
  * See docs/sart-redesign.md s2.1. */
 const CONDITIONS = new Set(["alerts", "no_alerts", "label_only"]);
-const TASK_TYPES = new Set(["arithmetic", "sart", "dataentry"]);
+const TASK_TYPES = new Set(["arithmetic", "sart", "dataentry", "ownwork"]);
+
+/* The fixed vocabulary from web/study/ownwork.js. Validated rather than
+ * stored verbatim so a tampered or buggy client cannot put free text - and
+ * therefore possibly identifying detail - into a de-identified dataset. */
+const WORK_CATEGORIES = new Set([
+  "homework", "studying", "reading", "writing", "project", "admin", "other",
+]);
 
 const OUTCOMES = new Set([
   "hit", "correct_omission", "commission_error", "omission_error", "dropped",
@@ -54,6 +61,16 @@ export default async function handler(req, res) {
   if (!TASK_TYPES.has(taskType)) {
     return res.status(400).json({ ok: false, error: "bad_task_type" });
   }
+
+  /* Unknown category is rejected rather than coerced to null: a client
+   * sending one is a bug worth seeing, and silently dropping the only fact
+   * recorded about what the participant did would be invisible in the data. */
+  const rawCategory = body.work_category ?? null;
+  if (rawCategory !== null && !WORK_CATEGORIES.has(rawCategory)) {
+    return res.status(400).json({ ok: false, error: "bad_work_category",
+      value: String(rawCategory).slice(0, 40) });
+  }
+  const workCategory = rawCategory;
 
   const s = body.study;
   const a = body.sart || {};
@@ -91,7 +108,8 @@ export default async function handler(req, res) {
         sart_trials, sart_targets, sart_go_trials, sart_dropped_trials,
         sart_accuracy, commission_errors, commission_rate,
         omission_errors, omission_rate, rt_mean_ms, rt_sd_ms, rt_cv,
-        probes_shown, probes_answered, mw_rate
+        probes_shown, probes_answered, mw_rate,
+        work_category
       ) VALUES (
         ${body.id}, ${body.participant}, ${body.condition}, ${body.finished || s.finished},
         ${num(s.minutes)}, ${num(s.attempted)}, ${num(s.correct)},
@@ -105,7 +123,8 @@ export default async function handler(req, res) {
         ${num(a.commission_errors)}, ${num(a.commission_rate)},
         ${num(a.omission_errors)}, ${num(a.omission_rate)},
         ${num(a.rt_mean_ms)}, ${num(a.rt_sd_ms)}, ${num(a.rt_cv)},
-        ${num(a.probes_shown)}, ${num(a.probes_answered)}, ${num(a.mw_rate)}
+        ${num(a.probes_shown)}, ${num(a.probes_answered)}, ${num(a.mw_rate)},
+        ${workCategory}
       )
       ON CONFLICT (id) DO NOTHING
       RETURNING id`;

@@ -24,7 +24,7 @@ import { cameraFeatures, poseFromMatrix, irisPosition } from "../lib/features.js
 import { Calibration } from "../lib/calibrate.js";
 import { loadModel, describeModel, DISTRACTED } from "../lib/tree.js";
 import { ScoreTracker } from "../lib/score.js";
-import { beep } from "../lib/beep.js";
+import { beep, chime } from "../lib/beep.js";
 import {
   submit, flush, downloadCSV, featureRowFor, studyRowFor,
   sartRowFor, trialRowsFor, probeRowsFor,
@@ -52,11 +52,16 @@ function view(html) {
 
 /* ---------------------------------------------------------------- setup -- */
 
-function setup(receipt) {
+function setup(receipt, taskModule) {
   return new Promise((resolve) => {
     const params = new URLSearchParams(location.search);
     const presetCondition = params.get("condition");
-    const presetMinutes = Number(params.get("minutes")) || DEFAULT_MINUTES;
+    // Each task declares the length it is designed for rather than sharing
+    // one global default: the own-work session needs an hour for the
+    // novelty to wear off, which is the whole point of it, while a lab
+    // drill that long would be cruel and pointless.
+    const taskMinutes = taskModule?.DEFAULT_MINUTES || DEFAULT_MINUTES;
+    const presetMinutes = Number(params.get("minutes")) || taskMinutes;
 
     const $ = view(`
       <h1>Session setup</h1>
@@ -68,6 +73,12 @@ function setup(receipt) {
             <option value="">Choose&hellip;</option>
             <option value="alerts">With FocusGuard alerts</option>
             <option value="no_alerts">Without alerts</option>
+            <!-- Camera on, nothing ever interrupts. Not part of the
+                 counterbalanced pair: this is the session that produces
+                 labelled training data, and labels gathered while the system
+                 was beeping at someone are confounded by the very thing the
+                 study measures. -->
+            <option value="label_only">Recording only (no alerts, no interruptions)</option>
           </select>
           <p class="small muted" style="margin:8px 0 0">
             Counterbalanced, as in the protocol: odd-numbered participants do
@@ -76,7 +87,7 @@ function setup(receipt) {
         </div>
         <div>
           <label for="mins">Minutes</label>
-          <input id="mins" type="number" min="1" max="30" step="1" value="${esc(presetMinutes)}">
+          <input id="mins" type="number" min="1" max="120" step="1" value="${esc(presetMinutes)}">
         </div>
       </div>
       <div class="card">
@@ -104,7 +115,9 @@ function setup(receipt) {
     go.addEventListener("click", () => resolve({
       participant: receipt.participant,
       condition: cond.value,
-      minutes: Math.max(1, Math.min(30, Number(mins.value) || DEFAULT_MINUTES)),
+      // 120, not 30: the own-work session is an hour, and probe pauses
+      // push the wall clock past that again.
+      minutes: Math.max(1, Math.min(120, Number(mins.value) || taskMinutes)),
     }));
   });
 }
@@ -114,7 +127,15 @@ function setup(receipt) {
 /* Owns camera, models, calibration and scoring for an "alerts" session.
  * Produces one feature row per tick in the exact desktop column order. */
 class Detector {
-  constructor() {
+  /* `signals` lets a task declare a whole signal group meaningless for it -
+   * see loadModel in lib/tree.js. `alertsOn` false still computes the verdict
+   * and still asks shouldAlert, so a recording-only session captures where
+   * the detector WOULD have interrupted; the participant simply never hears
+   * it. Throwing that away would lose the counterfactual the comparison
+   * depends on. */
+  constructor({ signals = null, alertsOn = true } = {}) {
+    this.signals = signals;
+    this.alertsOn = alertsOn;
     this.stream = null;
     this.face = null;
     this.phone = null;
@@ -148,7 +169,7 @@ class Detector {
     [this.face, this.phone, this.model] = await Promise.all([
       vision.createFaceLandmarker(),
       vision.createPhoneDetector(),
-      loadModel(),
+      loadModel(undefined, { signals: this.signals }),
     ]);
     addEventListener("keydown", this._onKey, { passive: true });
     addEventListener("pointermove", this._onPointer, { passive: true });
@@ -220,7 +241,7 @@ class Detector {
     this.rows.push(featureRowFor(t - this.t0, features, label));
 
     const fired = this.score.shouldAlert(t, reason);
-    if (fired) beep();
+    if (fired && this.alertsOn) beep();
 
     return {
       state, reason, fired,
@@ -293,11 +314,15 @@ function calibrate(detector) {
 const TASKS = {
   sart: () => import("./sart-task.js"),
   arithmetic: () => import("./arithmetic-task.js"),
-  // A realistic, self-paced work task. The default because the lab tasks
-  // produced almost no natural distraction: see dataentry.js.
+  // A realistic, self-paced work task: see dataentry.js.
   dataentry: () => import("./dataentry-task.js"),
+  // The participant's own real work, for about an hour. The default, because
+  // it is the only task where the distraction is genuinely theirs rather than
+  // something they are willing to sit through for a short exercise we set
+  // them. See ownwork.js.
+  ownwork: () => import("./ownwork-task.js"),
 };
-const DEFAULT_TASK = "dataentry";
+const DEFAULT_TASK = "ownwork";
 
 function taskName() {
   const want = new URLSearchParams(location.search).get("task");
@@ -314,15 +339,20 @@ function taskName() {
  * Previously all of this was fused into one function alongside the arithmetic
  * input handling, which is why swapping the task meant rewriting the timers.
  */
-function task(session, detector) {
+function task(session, detector, taskModule) {
   return new Promise((resolve) => {
-    const withCam = Boolean(detector);
+    /* A recording-only session has a camera but must never show a verdict.
+     * The banner and meter are the detector telling the participant what it
+     * currently thinks of them, and leaving that on screen while asking where
+     * their attention was would contaminate the one independent measure the
+     * session exists to collect. */
+    const showVerdict = Boolean(detector) && session.condition === "alerts";
     const $ = view(`
       <div id="task">
-        <p class="banner ${withCam ? "" : "hidden"}" id="banner">Focused</p>
+        <p class="banner ${showVerdict ? "" : "hidden"}" id="banner">Focused</p>
         <div id="taskroot"></div>
         <div id="proberoot" hidden></div>
-        <div class="meter ${withCam ? "" : "hidden"}" style="max-width:320px;margin:18px auto 0">
+        <div class="meter ${showVerdict ? "" : "hidden"}" style="max-width:320px;margin:18px auto 0">
           <span id="meter"></span>
         </div>
         <p id="clock"></p>
@@ -338,7 +368,6 @@ function task(session, detector) {
     let wasForeground = true;
     let pollTimer = null, tickTimer = null;
     let active = null;
-    let taskModule = null;
     let done = false;
 
     /* Probes. `schedule` holds seconds from task start, measured in TASK
@@ -413,6 +442,12 @@ function task(session, detector) {
 
       taskRoot.hidden = true;
       probeRoot.hidden = false;
+      /* Announce it. In the own-work session the study window is beside
+       * the participant's real work, not the one they are looking at, so a
+       * silent probe is simply missed - and a missed probe is a missing
+       * label. chime() falls where beep() rises precisely so it does not
+       * read as the detector accusing them of drifting. */
+      if (taskModule?.ANNOUNCE_PROBES) chime();
       const { response, latencyMs } = await askProbe(probeRoot, () => performance.now());
 
       probes.push({
@@ -511,15 +546,14 @@ function task(session, detector) {
       }
     };
 
-    TASKS[taskName()]().then((mod) => {
-      taskModule = mod;
-      active = mod.createTask({
-        root: taskRoot,
-        participant: session.participant,
-        condition: session.condition,
-        minutes: session.minutes,
-        onBegin: begin,
-      });
+    // The module is already loaded by main(), so the task is built straight
+    // away rather than after a dynamic import resolves.
+    active = taskModule.createTask({
+      root: taskRoot,
+      participant: session.participant,
+      condition: session.condition,
+      minutes: session.minutes,
+      onBegin: begin,
     });
   });
 }
@@ -594,6 +628,8 @@ async function done(session, result, selfRating) {
     // being pooled by analyze_study.py.
     task_type: result.task_type,
     task_version: result.task_version,
+    // Only present for the own-work session; null for every other task.
+    work_category: result.work_category ?? null,
     // Wall time runs longer than minutes*60 once probes pause the clock, so
     // the denominator for seconds_away stays recoverable.
     wall_seconds: result.wallSeconds,
@@ -723,12 +759,26 @@ async function main() {
 
   flush();   // retry anything stranded by an earlier session
 
+  // Loaded before anything else needs it: setup() reads the length the task
+  // is designed for, and the Detector needs to know which signal groups the
+  // task considers meaningful before it builds its model.
+  const taskModule = await TASKS[taskName()]();
+
   const receipt = await gate(app);
-  const session = await setup(receipt);
+  const session = await setup(receipt, taskModule);
+
+  /* label_only gets a camera too. It is the session that produces labelled
+   * training data, so a run without one collects nothing to label - which is
+   * what happened before: the condition was accepted by the server but never
+   * built a detector here, so it silently recorded no camera data at all. */
+  const usesCamera = session.condition === "alerts" || session.condition === "label_only";
 
   let detector = null;
-  if (session.condition === "alerts") {
-    detector = new Detector();
+  if (usesCamera) {
+    detector = new Detector({
+      signals: taskModule.DETECTOR_SIGNALS,
+      alertsOn: session.condition === "alerts",
+    });
     view(`<div class="card"><p class="muted">Starting the camera and loading the
       models&hellip; this can take a few seconds the first time.</p></div>`);
     try {
@@ -743,7 +793,7 @@ async function main() {
     await calibrate(detector);
   }
 
-  const result = await task(session, detector);
+  const result = await task(session, detector, taskModule);
   if (detector) detector.stop();
   const selfRating = await rating();
   await done(session, result, selfRating);
