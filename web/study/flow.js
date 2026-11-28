@@ -692,8 +692,16 @@ async function done(session, result, selfRating) {
           of ${esc(result.sart_targets ?? 0)} target digits.</p>`
     : result.task_type === "dataentry"
       ? `<p><strong>${esc(result.attempted)}</strong> orders filed.</p>`
-      : `<p><strong>${esc(result.correct)}</strong> correct out of
-          <strong>${esc(result.attempted)}</strong>.</p>`;
+      // The own-work session has no score at all, and inventing one would be
+      // worse than saying nothing: the participant worked on their own
+      // material in their own application, and the last thing this screen
+      // should do is imply they were being marked on it.
+      : result.task_type === "ownwork"
+        ? `<p><strong>${esc(session.minutes)} minutes</strong> of your own work.</p>
+           <p class="muted small">However that hour went for you, it is useful
+              to this study. Nothing here was scored.</p>`
+        : `<p><strong>${esc(result.correct)}</strong> correct out of
+            <strong>${esc(result.attempted)}</strong>.</p>`;
 
   const $ = view(`
     <h1>Thank you</h1>
