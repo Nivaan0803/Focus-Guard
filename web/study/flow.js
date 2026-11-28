@@ -39,6 +39,21 @@ const DEFAULT_MINUTES = 15;
 const POLL_MS = 250;   // focus_study.py:145
 const TICK_MS = 90;    // main.py:496
 
+/* Run the phone detector on every Nth tick instead of all of them.
+ *
+ * EfficientDet is by far the most expensive thing in the loop, and both it
+ * and the face landmarker run synchronously on the main thread. A real
+ * session recorded a 440 ms median gap between ticks against this 90 ms
+ * target - roughly four fifths of the feature rows simply never happened,
+ * and the SART scheduler was late enough that its old throttle check threw
+ * away all 52 trials.
+ *
+ * A phone appears and disappears on a human timescale, so sampling it around
+ * 3 Hz and holding the last reading in between loses nothing that matters.
+ * Head pose does move fast, so the face landmarker still runs every tick.
+ * The cost: phone_present can be up to ~360 ms stale. */
+const PHONE_EVERY = 4;
+
 const esc = (v) => String(v).replace(/[&<>"']/g, (c) => (
   { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]
 ));
@@ -147,6 +162,8 @@ class Detector {
     this.lastReason = "";
     this.running = false;
     this.t0 = 0;
+    this.tickCount = 0;
+    this.lastPhone = 0;   // held between phone-detector runs, see PHONE_EVERY
 
     // Browser substitutes for the desktop's OS-level signals. Named here so
     // the honesty table on the showcase page and this code cannot drift.
@@ -193,7 +210,9 @@ class Detector {
     if (!vision.mirrorToCanvas(camEl, workCanvas)) return null;
     const stamp = Math.round(t * 1000);
 
-    let landmarks = null, matrix = null, phonePresent = 0;
+    this.tickCount += 1;
+
+    let landmarks = null, matrix = null;
     try {
       const fr = this.face.detectForVideo(workCanvas, stamp);
       if (fr && fr.faceLandmarks && fr.faceLandmarks.length) {
@@ -202,10 +221,13 @@ class Detector {
         if (m && m.length) matrix = m[0].data;
       }
     } catch { /* a dropped frame must not kill the session */ }
-    try {
-      const pr = this.phone.detectForVideo(workCanvas, stamp);
-      phonePresent = pr && pr.detections && pr.detections.length ? 1 : 0;
-    } catch { /* ditto */ }
+    if (this.tickCount % PHONE_EVERY === 0) {
+      try {
+        const pr = this.phone.detectForVideo(workCanvas, stamp);
+        this.lastPhone = pr && pr.detections && pr.detections.length ? 1 : 0;
+      } catch { /* ditto */ }
+    }
+    const phonePresent = this.lastPhone;
 
     // Same order as vision_worker.py:280-307: read the raw pose/iris, let the
     // calibration window consume them, then build the features against the

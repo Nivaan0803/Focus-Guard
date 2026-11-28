@@ -29,10 +29,20 @@ import {
 
 const DRIVER_MS = 20;
 
-/* A step gap longer than this means the timer was throttled or the thread
- * blocked. Comfortably above the 20 ms driver and below one 1150 ms trial, so
- * ordinary jitter never trips it and a backgrounded tab always does. */
-const THROTTLE_GAP_MS = 400;
+/* NOTE: there is deliberately no step-gap threshold here any more.
+ *
+ * This used to drop a trial whenever the driver ran more than 400 ms late, on
+ * the theory that lateness meant a throttled background tab. It does not.
+ * Lateness also means the main thread is busy - and the main thread is busiest
+ * in exactly the condition that matters, when the camera is on and MediaPipe
+ * is running two models per tick. A real session recorded a median tick gap of
+ * 440 ms against a 90 ms target, so every one of its 52 trials was discarded
+ * while the participant sat there doing the task perfectly well.
+ *
+ * Lateness was a proxy for "the participant never saw this trial". The thing
+ * itself is now measured directly: did the digit actually reach the screen
+ * during its stimulus window, and did the page stay visible. See finalize().
+ */
 
 /* Probes pause the task, so wall time exceeds minutes*60. Generate enough
  * trials that a session cannot run off the end of the sequence. */
@@ -66,7 +76,7 @@ export function createTask({ root, participant, condition, minutes, onBegin }) {
   let lastStepAt = 0;      // task-time of the previous driver step
 
   let index = -1;          // trial currently on screen
-  let observed = false;    // was this trial's window watched continuously?
+  let hiddenDuringTrial = false;   // page went to the background mid-trial
   let shownAt = null;      // task-time the digit actually painted
   let responded = false;
   let rtMs = null;
@@ -76,9 +86,18 @@ export function createTask({ root, participant, condition, minutes, onBegin }) {
   const nowMs = () => performance.now();
   const taskTime = () => nowMs() - t0 - pausedMs;
 
-  function finalize(i, wasObserved) {
+  /* `forceDropped` is for the cases the caller already knows about: a trial
+   * the clock cut off, or one that was skipped entirely and never opened.
+   * Otherwise a trial is scoreable when its digit actually reached the screen
+   * during its stimulus window - paint() only sets shownAt while the digit is
+   * up, so a driver late enough to miss that window leaves it null - and the
+   * page stayed visible throughout. A late but painted trial is kept: the
+   * digit was on screen, the participant could respond, and rt_ms is measured
+   * from when it actually appeared rather than from its nominal onset. */
+  function finalize(i, forceDropped = false) {
     if (i < 0 || i >= digits.length) return;
     const target = isTarget(digits[i]);
+    const wasObserved = !forceDropped && shownAt !== null && !hiddenDuringTrial;
     const outcome = wasObserved
       ? classify(target, responded)
       : OUTCOME.DROPPED;
@@ -94,9 +113,9 @@ export function createTask({ root, participant, condition, minutes, onBegin }) {
     });
   }
 
-  function openTrial(i, wasObserved) {
+  function openTrial(i) {
     index = i;
-    observed = wasObserved;
+    hiddenDuringTrial = false;
     shownAt = null;
     responded = false;
     rtMs = null;
@@ -124,31 +143,33 @@ export function createTask({ root, participant, condition, minutes, onBegin }) {
 
   function step() {
     const elapsed = taskTime();
-    const gap = elapsed - lastStepAt;
     lastStepAt = elapsed;
-    const interrupted = gap > THROTTLE_GAP_MS;
+    // Checked every step rather than through a visibilitychange listener: a
+    // hidden tab still gets a step about once a second, which is frequent
+    // enough to catch, and this cannot miss an event fired before the task
+    // started.
+    if (document.hidden) hiddenDuringTrial = true;
 
     const want = Math.floor(elapsed / TRIAL_MS);
 
     if (want !== index) {
-      // Close the trial that was on screen. An interrupted step means its
-      // window was not watched to the end, so it cannot be scored.
-      finalize(index, observed && !interrupted);
-      // Trials between the two indices never appeared at all.
+      // Close the trial that was on screen; finalize decides whether it was
+      // actually seen.
+      finalize(index);
+      // Trials between the two indices never opened, so their digit never
+      // painted and they are dropped on that basis.
       for (let k = index + 1; k < want; k++) {
-        openTrial(k, false);
-        finalize(k, false);
+        openTrial(k);
+        finalize(k, true);
       }
       if (want < digits.length) {
-        openTrial(want, !interrupted);
+        openTrial(want);
       } else {
         index = digits.length;   // sequence exhausted; harness ends on the clock
         stimulusEl.textContent = "+";
         stimulusEl.className = "sart-mask";
         return;
       }
-    } else if (interrupted) {
-      observed = false;
     }
 
     paint(elapsed);
@@ -198,7 +219,7 @@ export function createTask({ root, participant, condition, minutes, onBegin }) {
       pausedMs = 0;
       lastStepAt = 0;
       helpEl.textContent = "SPACE for every digit except 3.";
-      openTrial(0, true);
+      openTrial(0);
       paint(0);
       driver = setInterval(step, DRIVER_MS);
     },
@@ -208,7 +229,7 @@ export function createTask({ root, participant, condition, minutes, onBegin }) {
       clearInterval(driver);
       driver = null;
       pauseStartedAt = nowMs();
-      observed = false;           // this trial's window is broken by the pause
+      hiddenDuringTrial = true;   // a probe pause breaks this trial's window
       stimulusEl.textContent = "";
       stimulusEl.className = "sart-idle";
       painted = -1;
@@ -231,7 +252,7 @@ export function createTask({ root, participant, condition, minutes, onBegin }) {
       removeEventListener("keydown", onKey);
       // The trial on screen was cut off by the clock, not completed. One
       // partial window out of ~460 is immaterial; scoring it would not be.
-      finalize(index, false);
+      finalize(index, true);
       index = digits.length;
       stimulusEl.textContent = "Time's up!";
       stimulusEl.className = "sart-idle";
