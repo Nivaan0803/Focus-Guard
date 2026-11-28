@@ -74,6 +74,11 @@ export default async function handler(req, res) {
 
   const s = body.study;
   const a = body.sart || {};
+  /* Probe counts come from the top-level probe_summary, which every task
+   * emits. Reading them from `a` alone stored NULL for every non-SART
+   * session - see the note in study/flow.js where probe_summary is built.
+   * The fallback is for sessions queued in localStorage by an older build. */
+  const probeTotals = body.probe_summary || a;
   const meta = body.meta || {};
   const rows = Array.isArray(body.features) ? body.features.slice(0, MAX_FEATURE_ROWS) : [];
   const trials = Array.isArray(body.trials) ? body.trials.slice(0, MAX_TRIALS) : [];
@@ -123,7 +128,7 @@ export default async function handler(req, res) {
         ${num(a.commission_errors)}, ${num(a.commission_rate)},
         ${num(a.omission_errors)}, ${num(a.omission_rate)},
         ${num(a.rt_mean_ms)}, ${num(a.rt_sd_ms)}, ${num(a.rt_cv)},
-        ${num(a.probes_shown)}, ${num(a.probes_answered)}, ${num(a.mw_rate)},
+        ${num(probeTotals.probes_shown)}, ${num(probeTotals.probes_answered)}, ${num(probeTotals.mw_rate)},
         ${workCategory}
       )
       ON CONFLICT (id) DO NOTHING

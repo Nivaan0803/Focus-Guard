@@ -25,9 +25,10 @@ import { Calibration } from "../lib/calibrate.js";
 import { loadModel, describeModel, DISTRACTED } from "../lib/tree.js";
 import { ScoreTracker } from "../lib/score.js";
 import { beep, chime } from "../lib/beep.js";
+import { holdTimerExemption } from "../lib/keepalive.js";
 import {
   submit, flush, downloadCSV, featureRowFor, studyRowFor,
-  sartRowFor, trialRowsFor, probeRowsFor,
+  sartRowFor, trialRowsFor, probeRowsFor, probeSummary,
   STUDY_COLUMNS, FEATURE_COLUMNS, SART_COLUMNS, TRIAL_COLUMNS, PROBE_COLUMNS,
 } from "../lib/upload.js";
 
@@ -391,6 +392,10 @@ function task(session, detector, taskModule) {
     let pollTimer = null, tickTimer = null;
     let active = null;
     let done = false;
+    /* Keeps a hidden window's timers in Chrome's once-per-second bucket
+     * instead of its once-per-minute one. See lib/keepalive.js - without it
+     * an hour of own-work collects ~50 feature rows rather than ~3,000. */
+    let keepalive = null;
 
     /* Probes. `schedule` holds seconds from task start, measured in TASK
      * time: the clock stops while a card is up, so `minutes` keeps meaning
@@ -408,6 +413,7 @@ function task(session, detector, taskModule) {
       done = true;
       clearInterval(pollTimer);
       clearInterval(tickTimer);
+      if (keepalive) { keepalive.release(); keepalive = null; }
       active.stop();
       clockEl.textContent = "";
       resolve({
@@ -545,6 +551,23 @@ function task(session, detector, taskModule) {
       active.start(started);
       pollTimer = setInterval(poll, POLL_MS);
 
+      /* Not awaited. Negotiation takes a few milliseconds but the task has
+       * already started, and holding the first trial behind a peer connection
+       * would be the wrong trade. The exemption only has to be in place
+       * before the five-minute hidden cliff, which is minutes away. A
+       * `finish` that fires first releases it through the closure. */
+      holdTimerExemption().then((held) => {
+        if (done) { held.release(); return; }
+        keepalive = held;
+        if (!held.held) {
+          // Worth seeing in a pilot's console; not worth showing a
+          // participant, who can do nothing about it.
+          console.warn(
+            `[focusguard] no timer exemption (${held.why}). A hidden window ` +
+            "will be sampled about once a minute after five minutes.");
+        }
+      });
+
       if (detector) {
         tickTimer = setInterval(() => {
           // PROVENANCE.TASK, not session.condition. The condition is already
@@ -652,6 +675,15 @@ async function done(session, result, selfRating) {
     task_version: result.task_version,
     // Only present for the own-work session; null for every other task.
     work_category: result.work_category ?? null,
+    /* Probes belong to the harness, not to the task, so their counts sit at
+     * the top level for every task_type.
+     *
+     * api/submit.js used to read these three columns out of the `sart` object
+     * alone, which is null for any other task - so every own-work session
+     * stored probes_shown, probes_answered and mw_rate as NULL. The own-work
+     * session has no performance measures at all, which makes the probes its
+     * ONLY ground truth, so that was the worst possible place to lose them. */
+    probe_summary: probeSummary(result.probes),
     // Wall time runs longer than minutes*60 once probes pause the clock, so
     // the denominator for seconds_away stays recoverable.
     wall_seconds: result.wallSeconds,

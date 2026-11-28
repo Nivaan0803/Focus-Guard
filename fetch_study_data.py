@@ -52,6 +52,10 @@ OUT_DIR = ROOT / "study"
 EXPORTS = [
     ("study",      "results.csv",            "analyze_study.py  (arithmetic sessions)"),
     ("study_sart", "results_sart.csv",       "analyze_study.py  (SART sessions)"),
+    # Easy to forget and expensive to forget: an own-work session appears in
+    # NONE of the other exports, so leaving this out silently reports zero
+    # sessions for the task the study actually runs on participants.
+    ("study_ownwork", "results_ownwork.csv", "analyze_study.py  (own-work sessions)"),
     ("training",   "training.csv",           "train_model.py    <- THE ONE TO TRAIN ON"),
     ("features",   "all_features.csv",       "raw rows, provenance labels - not for training"),
     ("trials",     "sart_trials.csv",        "analyze_sart.py"),

@@ -11,17 +11,26 @@ changes what it records, change this with it.
 ## Data recorded
 
 For each session the study records only numeric measurements derived from the
-webcam, never the imagery itself. At approximately 90-millisecond intervals
-the browser converts the current video frame into twelve values: whether a
-face is detected; head pitch and yaw relative to the participant's calibrated
-neutral position; horizontal iris offset; eye openness; whether a mobile phone
-is detected in frame; and five measures taken from the computer rather than
-the camera — whether the study window holds focus, the rate of window
-switching, time spent on the current window, and the elapsed time since the
-last keystroke and the last mouse movement. Each video frame is discarded
+webcam, never the imagery itself. At short, regular intervals the browser
+converts the current video frame into twelve values: whether a face is
+detected; head pitch and yaw relative to the participant's calibrated neutral
+position; horizontal iris offset; eye openness; whether a mobile phone is
+detected in frame; and five measures taken from the computer rather than the
+camera — whether the study window holds focus, the rate of window switching,
+time spent on the current window, and the elapsed time since the last
+keystroke and the last mouse movement. Each video frame is discarded
 immediately after these values are computed and is never stored or
 transmitted. Phone detection is sampled at a lower rate of approximately three
 times per second, with the most recent value carried forward between samples.
+
+The sampling interval is set by the browser and differs between two states.
+While the study window is the front window, values are computed approximately
+eleven times per second. While the participant is working in another window —
+which is the normal state for the whole of an own-work session — the browser
+limits background pages to approximately one sample per second, and that is
+the rate at which those sessions are recorded. The camera continues to
+operate normally in that state; only the sampling frequency is reduced. Both
+rates have been measured directly in a pilot session rather than assumed.
 
 At intervals of several minutes the session pauses and asks the participant to
 report where their attention was immediately beforehand, selecting from four
@@ -52,14 +61,30 @@ device within the signed consent PDF.
 
 ## Notes for the author — not for submission
 
-**The 90 ms figure is the design target, not a measured rate.** The one pilot
-session recorded so far averaged roughly 440 ms between samples, because the
-two computer-vision models were saturating the browser's main thread. That has
-been addressed (the phone detector now runs on every fourth tick), but the fix
-has not yet been confirmed on real hardware. The wording above describes
-intended procedure, which is correct for a plan. Do not quote a sampling rate
-as a *measured* figure in results until a clean session has been checked: a
-two-minute session should yield roughly 1,300 rows.
+**Both sampling rates are now measured, on 2026-11-28.** The first pilot
+averaged roughly 440 ms between samples because the two computer-vision models
+were saturating the browser's main thread; running the phone detector on every
+fourth tick fixed it, and the second pilot measured a median gap of **90 ms
+exactly** while the window was visible, against the 90 ms target. That figure
+is safe to quote as measured.
+
+**The hidden-window rate is the one to be careful about.** The same pilot
+measured every gap taken while the study window was hidden at exactly
+1000 ms — Chrome's limit on background pages, not a fault in the software. It
+matters because hidden is the *working* state in an own-work session, so the
+hour of genuine work is recorded at about 1 Hz, roughly 3,000 rows, while the
+11 Hz rate only applies when the participant is looking at the study window
+and therefore not working. Face detection was unaffected: a face was found in
+43 of the 44 hidden samples.
+
+Chrome drops a page hidden for more than five minutes to **one sample per
+minute** unless the page qualifies for an exemption, which would reduce an
+hour of work to about fifty rows. `web/lib/keepalive.js` takes the documented
+WebRTC exemption to prevent that. **This has not yet been confirmed over a
+session longer than five minutes hidden** — the pilot was one minute. Before
+trusting any hour-long session, run one of at least ten minutes spent working
+in another window and check that the hidden-sample gaps stay near 1000 ms and
+never approach 60,000 ms.
 
 **Keep this in step with the software.** The claims here are checkable in the
 code, and an SRC may ask:
@@ -69,6 +94,7 @@ code, and an SRC may ask:
 | Twelve derived values per frame | `distraction_model.py` FEATURE_NAMES; `web/lib/upload.js` FEATURE_COLUMNS |
 | Frame discarded immediately | `web/study/flow.js` `Detector.tick` — nothing retains the canvas |
 | Phone sampled at a lower rate | `web/study/flow.js` `PHONE_EVERY` |
+| Two sampling rates, set by the browser | `web/study/flow.js` `TICK_MS`; `web/lib/keepalive.js` |
 | No screen capture | `getDisplayMedia` appears nowhere in `web/` |
 | No keystroke content | only `keyboard_inactivity`, a duration |
 | Work category is a fixed list | `web/study/ownwork.js` CATEGORIES; enforced again in `web/api/submit.js` |
