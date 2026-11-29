@@ -3,7 +3,7 @@
 Drafted for the Data Collection / Procedures section of the ISEF research
 plan, and for answering the SRC's questions about what the study captures.
 
-Accurate as of **2026-11-28**, describing the deployed study. If the software
+Accurate as of **2026-11-29**, describing the deployed study. If the software
 changes what it records, change this with it.
 
 ---
@@ -34,7 +34,15 @@ rates have been measured directly in a pilot session rather than assumed.
 
 At intervals of several minutes the session pauses and asks the participant to
 report where their attention was immediately beforehand, selecting from four
-fixed options; the response and the time taken to answer are recorded. At the
+fixed options; the response and the time taken to answer are recorded. Because
+participants in an own-work session are working in another window, the
+question is announced by a desktop notification as well as a chime; the
+notification displays a generic prompt containing no participant code and
+nothing about the work, and permission for it is requested at the start of the
+session and may be refused without affecting participation. A response given
+more than sixty seconds after the question appeared is recorded but excluded
+from analysis, because it describes a different moment from the one the
+question asked about. At the
 end of each session the study stores the participant's assigned code, the
 experimental condition, the session length, the number of times and total
 duration for which the study window lost focus, a self-reported focus rating
@@ -68,23 +76,40 @@ fourth tick fixed it, and the second pilot measured a median gap of **90 ms
 exactly** while the window was visible, against the 90 ms target. That figure
 is safe to quote as measured.
 
-**The hidden-window rate is the one to be careful about.** The same pilot
-measured every gap taken while the study window was hidden at exactly
-1000 ms — Chrome's limit on background pages, not a fault in the software. It
-matters because hidden is the *working* state in an own-work session, so the
-hour of genuine work is recorded at about 1 Hz, roughly 3,000 rows, while the
-11 Hz rate only applies when the participant is looking at the study window
-and therefore not working. Face detection was unaffected: a face was found in
-43 of the 44 hidden samples.
+**Visible and focused are not the same thing, and only visibility matters
+for the rate.** A second pilot on 2026-11-29 ran eleven minutes and recorded
+5,146 rows. Of the 4,127 task rows, only 16% were taken while the study window
+held focus — yet the median gap while *unfocused* was also 90 ms. Chrome
+throttles on visibility, not focus, so a window sitting beside the
+participant's work is sampled at the full rate even though `task_tab_active`
+scores it as away. Only genuinely backgrounded stretches ran at 1000 ms.
+Face detection held up either way: 92% of unfocused rows found a face.
+
+Note what this means for `task_tab_active`: a 0 covers both "working in
+another window with this one still on screen" and "this window is hidden",
+which are very different states. The gap to the next row separates them (~90 ms
+versus ~1000 ms) if an analysis needs to.
 
 Chrome drops a page hidden for more than five minutes to **one sample per
 minute** unless the page qualifies for an exemption, which would reduce an
 hour of work to about fifty rows. `web/lib/keepalive.js` takes the documented
-WebRTC exemption to prevent that. **This has not yet been confirmed over a
-session longer than five minutes hidden** — the pilot was one minute. Before
-trusting any hour-long session, run one of at least ten minutes spent working
-in another window and check that the hidden-sample gaps stay near 1000 ms and
-never approach 60,000 ms.
+WebRTC exemption to prevent that. **This is still unconfirmed.** The
+2026-11-29 pilot's longest genuinely-backgrounded stretch was 146 s, short of
+the five-minute threshold, so the cliff was never reached and the guard was
+never exercised. Before trusting an hour-long session, check that no gap in it
+approaches 60,000 ms.
+
+**Probes are the weak point of the own-work design, not the sampling.** The
+2026-11-29 pilot scheduled one probe in eleven minutes and the participant,
+working in another window, did not notice it for 270 s. An answer that late
+reports a different moment from the one the question asked about, so it cannot
+label anything — the session yielded zero usable labels from a clean
+eleven minutes of data. Desktop notifications were added in response
+(`web/lib/notify.js`) and `lib/labels.js` now discards answers over
+`DEFAULT_MAX_LATENCY_SECONDS`. **Check the latency distribution in the next
+pilot before planning any hour-long session:** if answers are still arriving
+minutes late, the number of usable labels per hour is the binding constraint
+on this whole study, and no amount of feature data compensates for it.
 
 **Keep this in step with the software.** The claims here are checkable in the
 code, and an SRC may ask:
@@ -98,6 +123,8 @@ code, and an SRC may ask:
 | No screen capture | `getDisplayMedia` appears nowhere in `web/` |
 | No keystroke content | only `keyboard_inactivity`, a duration |
 | Work category is a fixed list | `web/study/ownwork.js` CATEGORIES; enforced again in `web/api/submit.js` |
+| Notification carries nothing identifying | `web/lib/notify.js` TITLE and BODY are constants |
+| Late answers excluded | `web/lib/labels.js` DEFAULT_MAX_LATENCY_SECONDS |
 | Signature stored as a hash | `consent_receipts.signature_hash` |
 
 **The second paragraph is the one the SRC will read closely.** Keep it even if

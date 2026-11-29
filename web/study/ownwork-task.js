@@ -70,9 +70,15 @@ export function createTask({ root, participant, condition, minutes, onBegin }) {
            leave this window open and visible &mdash; side by side with your
            work, not behind it. The camera only sees you while this page is on
            screen, and the browser slows the page down if it is hidden.</p>
-        <p class="small">Every few minutes it will chime and ask one short
-           question about where your attention just was. That chime is a
-           question, never a warning.</p>
+        <p class="small">Every few minutes it will chime, show a desktop
+           notification and ask one short question about where your attention
+           just was. That chime is a question, never a warning.</p>
+        <p class="small"><strong>Please answer it as soon as you notice it.</strong>
+           It asks where your attention was <em>just before</em> the question
+           appeared, so an answer given several minutes later describes a
+           different moment and has to be thrown away. Your browser will ask
+           permission to show notifications &mdash; allowing it is what makes
+           the question reach you while you are working in another window.</p>
       </div>
 
       <div class="row" style="margin-top:18px">

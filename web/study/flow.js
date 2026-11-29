@@ -26,6 +26,7 @@ import { loadModel, describeModel, DISTRACTED } from "../lib/tree.js";
 import { ScoreTracker } from "../lib/score.js";
 import { beep, chime } from "../lib/beep.js";
 import { holdTimerExemption } from "../lib/keepalive.js";
+import { askNotificationPermission, notifyProbe } from "../lib/notify.js";
 import {
   submit, flush, downloadCSV, featureRowFor, studyRowFor,
   sartRowFor, trialRowsFor, probeRowsFor, probeSummary,
@@ -128,13 +129,25 @@ function setup(receipt, taskModule) {
     cond.addEventListener("change", refresh);
     refresh();
 
-    go.addEventListener("click", () => resolve({
-      participant: receipt.participant,
-      condition: cond.value,
-      // 120, not 30: the own-work session is an hour, and probe pauses
-      // push the wall clock past that again.
-      minutes: Math.max(1, Math.min(120, Number(mins.value) || taskMinutes)),
-    }));
+    go.addEventListener("click", async () => {
+      /* Chrome and Safari both require user activation for this, so it has to
+       * happen on the click rather than when the first probe fires - by then
+       * there is no gesture to spend. Awaited so the participant deals with
+       * the browser's prompt before the task appears instead of having it
+       * open over the top of it.
+       *
+       * The result is deliberately not checked. A denied permission means the
+       * session runs on the chime alone; see lib/notify.js for why refusing
+       * to continue would cost more data than it saves. */
+      if (taskModule?.ANNOUNCE_PROBES) await askNotificationPermission();
+      resolve({
+        participant: receipt.participant,
+        condition: cond.value,
+        // 120, not 30: the own-work session is an hour, and probe pauses
+        // push the wall clock past that again.
+        minutes: Math.max(1, Math.min(120, Number(mins.value) || taskMinutes)),
+      });
+    });
   });
 }
 
@@ -475,8 +488,24 @@ function task(session, detector, taskModule) {
        * silent probe is simply missed - and a missed probe is a missing
        * label. chime() falls where beep() rises precisely so it does not
        * read as the detector accusing them of drifting. */
+      /* The OS draws this over whatever the participant is working in, which
+       * is the point: the pilot's chime-only probe went unnoticed for 270 s
+       * and the answer could then label nothing. Clicking it brings the study
+       * window forward so the card is actually in front of them. */
+      const dismiss = taskModule?.ANNOUNCE_PROBES
+        ? notifyProbe(() => window.focus())
+        : () => {};
       if (taskModule?.ANNOUNCE_PROBES) chime();
-      const { response, latencyMs } = await askProbe(probeRoot, () => performance.now());
+      let response, latencyMs;
+      try {
+        ({ response, latencyMs } = await askProbe(probeRoot, () => performance.now()));
+      } finally {
+        /* In the finally so a toast can never outlive its card. With
+         * requireInteraction the OS keeps it up until something closes it,
+         * and a stale one would pull the participant back to the study window
+         * later in the hour - disturbing the behaviour being measured. */
+        dismiss();
+      }
 
       probes.push({
         probe_index: nextProbe,

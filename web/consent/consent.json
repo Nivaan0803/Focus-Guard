@@ -1,5 +1,5 @@
 {
-  "version": "isef-v5-2026-11-28",
+  "version": "isef-v6-2026-11-29",
   "title": "Consent to take part in this study",
   "pdf": "consent/isef-informed-consent-v2.pdf",
   "pdfPresent": false,
@@ -15,7 +15,7 @@
     "Purpose: to test whether FocusGuard can use a regular computer webcam to detect signs of distraction, such as looking away from the screen or looking at a phone, and whether alerts help you focus.",
     "The session: you work on something of your own that genuinely needs doing - research for a class, an essay you have been putting off, revision, a project - for about an hour. We do not set the work and we never see it. You work in your own applications; this page sits beside them with the camera on.",
     "Please do not try to look focused. If you get bored, drift off, check your phone, open something unrelated, or stop working for a while, that is completely fine. It is not a failure and nobody is judged on it - it is the whole reason the session exists. An hour of someone working the way they really work is worth far more to this research than an hour of someone performing, and a session where you forced yourself to concentrate the entire time would tell us nothing.",
-    "Every few minutes a soft chime sounds and the page asks one short question: where your attention was just before. Four options, and there is no right answer. Honest answers are far more useful than flattering ones. The chime is a question, never a warning.",
+    "Every few minutes a soft chime sounds, a notification appears from your desktop, and the page asks one short question: where your attention was just before. Four options, and there is no right answer. Honest answers are far more useful than flattering ones. The chime is a question, never a warning. Your browser will ask permission to show notifications; this is how the question reaches you while you are working in another window, and the notification shows only a generic prompt - never your code or anything about your work. You can refuse it and the session still runs. Please answer the question as soon as you notice it: it asks about the moment just before it appeared, so an answer given several minutes later describes a different moment and cannot be used.",
     "You will be asked to keep the study window open and visible beside your work rather than behind it, because the camera only sees you while the page is on screen.",
     "Time required: about an hour, plus a few minutes to set up. Some participants also do one or two shorter comparison blocks using a simple order-entry exercise we provide; those are about fifteen minutes each and are arranged separately. You can stop or take a break at any point.",
     "In some blocks FocusGuard watches through the webcam and may show a banner or play a short sound when it thinks you have been distracted. In others the camera records without ever interrupting you, and in some it is not used at all.",
