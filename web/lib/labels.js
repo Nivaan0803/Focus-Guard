@@ -45,6 +45,30 @@ export const TASK_RELATED = { DROP: "drop", FOCUSED, DISTRACTED };
 
 export const DEFAULT_WINDOW_SECONDS = 15;
 
+/* Discard a probe the participant took too long to answer.
+ *
+ * The probe asks "where was your attention just now?", and the window it
+ * labels is the WINDOW_SECONDS before the card appeared. That only holds if
+ * the participant saw the card when it appeared.
+ *
+ * In an own-work session they often do not. The 2026-11-29 pilot fired one
+ * probe at 296 s and received the answer at 566 s: the participant was
+ * working in another window and did not notice for four and a half minutes.
+ * The answer - "mind-wandering" - was an honest report of their attention at
+ * 566 s, but it was being applied to 281-296 s. Four minutes of unrelated
+ * behaviour would have been labelled from it, and nothing anywhere said so.
+ *
+ * 60 s is a judgement, not a result. It is far longer than a probe answered
+ * promptly (a few seconds) and far shorter than one noticed late, so it
+ * separates the pilot's two cases cleanly, but the honest value depends on
+ * how quickly participants actually notice the card - which is a thing to
+ * measure, not assume. Exposed as a parameter for that reason, like
+ * windowSeconds: re-deriving costs one export, not another session.
+ *
+ * Set it to Infinity to keep every answered probe.
+ */
+export const DEFAULT_MAX_LATENCY_SECONDS = 60;
+
 /* Provenance values written into feature_rows.label by the study flow. Only
  * TASK rows describe a participant doing the task, so only they can carry a
  * verdict. */
@@ -87,10 +111,27 @@ export function probeForRow(rowElapsed, sortedProbes, windowSeconds) {
 export function deriveLabels(rows, probes, options = {}) {
   const windowSeconds = options.windowSeconds ?? DEFAULT_WINDOW_SECONDS;
   const taskRelated = options.taskRelated ?? TASK_RELATED.DROP;
+  const maxLatency = options.maxLatencySeconds ?? DEFAULT_MAX_LATENCY_SECONDS;
 
+  let staleProbes = 0;
   const answered = (probes || [])
     .filter((p) => p && p.response)
     .map((p) => ({ ...p, elapsed: num(p.elapsed) }))
+    /* A probe noticed late describes a different moment from the one it
+     * labels - see DEFAULT_MAX_LATENCY_SECONDS. Dropping it here rather than
+     * in probeForRow matters: probeForRow does not fall through to a later
+     * probe, so a stale probe left in the list would block every row behind
+     * it from reaching the next good one. Removing it first lets those rows
+     * find a probe that can actually speak for them.
+     *
+     * A missing latency_ms (an older export) is kept rather than guessed at. */
+    .filter((p) => {
+      const ms = num(p.latency_ms);
+      if (!Number.isFinite(ms)) return true;
+      if (ms / 1000 <= maxLatency) return true;
+      staleProbes += 1;
+      return false;
+    })
     .sort((a, b) => a.elapsed - b.elapsed);
 
   const counts = {
@@ -101,6 +142,10 @@ export function deriveLabels(rows, probes, options = {}) {
     skipped_not_task: 0,
     skipped_no_probe: 0,
     skipped_ambiguous: 0,
+    // Probes thrown away for being answered too late, and the rows that
+    // consequently have nothing to label them. Worth reading: a session where
+    // this is most of the probes collected no usable labels at all.
+    stale_probes: staleProbes,
   };
 
   const out = [];
