@@ -139,7 +139,12 @@ function setup(receipt, taskModule) {
        * The result is deliberately not checked. A denied permission means the
        * session runs on the chime alone; see lib/notify.js for why refusing
        * to continue would cost more data than it saves. */
-      if (taskModule?.ANNOUNCE_PROBES) await askNotificationPermission();
+      /* Belt and braces. askNotificationPermission is written not to throw
+       * and to time out on its own, but this is the one click that starts the
+       * session: nothing that happens here may be allowed to stop it. */
+      if (taskModule?.ANNOUNCE_PROBES) {
+        try { await askNotificationPermission(); } catch { /* start anyway */ }
+      }
       resolve({
         participant: receipt.participant,
         condition: cond.value,

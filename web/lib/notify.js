@@ -42,22 +42,61 @@ export function notificationsAvailable() {
   return typeof Notification === "function";
 }
 
+/* How long to wait for the participant to answer the permission prompt
+ * before giving up and starting the session anyway.
+ *
+ * THIS BOUND IS NOT OPTIONAL. Chrome does not always show a prompt with
+ * buttons: under its quieter notification UI the request collapses to a small
+ * bell icon in the address bar, and the promise from requestPermission() stays
+ * pending until the participant notices that icon and clicks it. A
+ * participant who does not notice it never resolves it. The caller awaits
+ * this on the setup button, so an unbounded wait means the Start button
+ * silently does nothing and the session never begins - which is worse than
+ * any notification problem it was added to solve.
+ *
+ * Eight seconds is long enough for someone who sees a prompt to answer it and
+ * short enough that someone who does not see one is not stuck. Losing the
+ * prompt costs late probe answers; losing the session costs everything.
+ */
+const PERMISSION_TIMEOUT_MS = 8000;
+
 /* Must be called from a user gesture: Chrome rejects
  * Notification.requestPermission() without user activation, and Safari
  * requires it. The study's setup button is that gesture.
  *
- * Resolves to the resulting permission string, or "unsupported". Never
- * rejects, and never throws - a browser that treats the legacy callback form
- * as mandatory returns a promise-less value, which the Promise.resolve
- * absorbs.
+ * Resolves to the resulting permission string, "unsupported", or "timeout" if
+ * the participant never answered. Never rejects, and never throws - a browser
+ * that treats the legacy callback form as mandatory returns a promise-less
+ * value, which the Promise.resolve absorbs.
+ *
+ * A "timeout" does not cancel anything. The browser's request is still live,
+ * and an answer given later still takes effect for the probes that follow -
+ * notifyProbe reads Notification.permission at the moment it fires, not the
+ * value returned here.
  */
 export async function askNotificationPermission() {
   if (!notificationsAvailable()) return "unsupported";
   if (Notification.permission !== "default") return Notification.permission;
+
+  let timer = null;
+  const timeout = new Promise((resolve) => {
+    timer = setTimeout(() => resolve("timeout"), PERMISSION_TIMEOUT_MS);
+  });
+
+  const asked = (async () => {
+    try {
+      return (await Promise.resolve(Notification.requestPermission())) || "default";
+    } catch {
+      return "default";
+    }
+  })();
+
   try {
-    return (await Promise.resolve(Notification.requestPermission())) || "default";
-  } catch {
-    return "default";
+    return await Promise.race([asked, timeout]);
+  } finally {
+    // Otherwise the pending timer keeps the race alive for eight seconds
+    // after a prompt that was answered immediately.
+    clearTimeout(timer);
   }
 }
 
