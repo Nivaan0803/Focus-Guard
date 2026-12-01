@@ -43,7 +43,21 @@ export const PROBE_RESPONSES = ["on_task", "task_related", "mind_wandering", "ex
  * one more export rather than another round of data collection. */
 export const TASK_RELATED = { DROP: "drop", FOCUSED, DISTRACTED };
 
-export const DEFAULT_WINDOW_SECONDS = 15;
+/* How much of the time before a probe its answer is taken to describe.
+ *
+ * Raised from 15 s to 60 s on 2026-12-01. At 15 s the 2026-12-01 pilot
+ * labelled 15 of its 1,313 task rows - 1.1% - because a backgrounded window
+ * samples at about 1 Hz, so a 15-second window is fifteen rows. Four times
+ * the window is four times the labels from the same probes.
+ *
+ * It buys them at a cost, and the cost is real: attention can shift inside a
+ * minute, so some rows an hour-long window covers will carry the wrong
+ * verdict. 60 s is defensible for a retrospective "where was your attention
+ * just now" and is not a measured optimum. Because derivation happens at
+ * export time, the honest move is to re-export at 15, 30 and 60 and check
+ * whether the trained model's F1 on the distracted class actually improves -
+ * that is one download each, not another round of collection. */
+export const DEFAULT_WINDOW_SECONDS = 60;
 
 /* Discard a probe the participant took too long to answer.
  *
@@ -58,16 +72,25 @@ export const DEFAULT_WINDOW_SECONDS = 15;
  * 566 s, but it was being applied to 281-296 s. Four minutes of unrelated
  * behaviour would have been labelled from it, and nothing anywhere said so.
  *
- * 60 s is a judgement, not a result. It is far longer than a probe answered
- * promptly (a few seconds) and far shorter than one noticed late, so it
- * separates the pilot's two cases cleanly, but the honest value depends on
- * how quickly participants actually notice the card - which is a thing to
- * measure, not assume. Exposed as a parameter for that reason, like
- * windowSeconds: re-deriving costs one export, not another session.
+ * Raised from 60 s to 180 s on 2026-12-01. With desktop notifications the
+ * 2026-12-01 pilot answered one probe in 5 s and the other in 144 s, and at
+ * a 60 s cutoff the 144 s one was discarded - which happened to be the only
+ * mind_wandering answer in the session, leaving training.csv with a single
+ * class and nothing to train on.
  *
- * Set it to Infinity to keep every answered probe.
+ * Be clear about what this trades. A probe asks about the window before it
+ * appeared; an answer given 144 s later is a report on a moment 144 s after
+ * that window. Raising the cutoff does not make such an answer correct, it
+ * accepts a known-wrong label in exchange for having any label at all. That
+ * is a reasonable trade while the dataset is tiny and a bad one once it is
+ * not.
+ *
+ * It is a parameter for exactly that reason, like windowSeconds, and
+ * probe_responses.latency_ms keeps the raw number for every probe, so
+ * re-deriving at a stricter cutoff is one download rather than another
+ * round of collection. Set it to Infinity to keep every answered probe.
  */
-export const DEFAULT_MAX_LATENCY_SECONDS = 60;
+export const DEFAULT_MAX_LATENCY_SECONDS = 180;
 
 /* Provenance values written into feature_rows.label by the study flow. Only
  * TASK rows describe a participant doing the task, so only they can carry a

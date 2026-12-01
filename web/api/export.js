@@ -32,7 +32,8 @@
  */
 
 import { isConfigured, sql, notConfigured, authorized } from "./_db.js";
-import { deriveLabels, DEFAULT_WINDOW_SECONDS, TASK_RELATED } from "../lib/labels.js";
+import { deriveLabels, DEFAULT_WINDOW_SECONDS, DEFAULT_MAX_LATENCY_SECONDS,
+         TASK_RELATED } from "../lib/labels.js";
 
 // focus_study.py:45-46
 const STUDY_COLUMNS = [
@@ -52,12 +53,20 @@ const FEATURE_COLUMNS = [
  * own export rather than being squeezed into one shaped for a scored task.
  * mw_rate is the outcome here: a direct report of mind-wandering. */
 const OWNWORK_COLUMNS = [
+  /* completed distinguishes a session that ran to the end from one the
+   * participant abandoned. They are not the same thing and pooling them
+   * biases every per-session measure toward whatever makes people quit. */
+  "completed",
   "finished", "participant", "condition", "minutes", "work_category",
   "probes_shown", "probes_answered", "mw_rate",
   "seconds_away", "times_left", "self_rating", "wall_seconds", "probe_seconds",
 ];
 
 const SART_COLUMNS = [
+  /* completed distinguishes a session that ran to the end from one the
+   * participant abandoned. They are not the same thing and pooling them
+   * biases every per-session measure toward whatever makes people quit. */
+  "completed",
   "finished", "participant", "condition", "minutes",
   "sart_trials", "sart_targets", "sart_go_trials", "sart_dropped_trials",
   "sart_accuracy", "commission_errors", "commission_rate",
@@ -164,6 +173,7 @@ export default async function handler(req, res) {
          ORDER BY participant, condition, finished`,
         [participant]);
       const out = rows.map((r) => ({
+        completed: r.completed === false ? "0" : "1",
         finished: r.finished,
         participant: r.participant,
         condition: r.condition,
@@ -200,6 +210,7 @@ export default async function handler(req, res) {
          ORDER BY participant, condition, finished`,
         [participant]);
       const out = rows.map((r) => ({
+        completed: r.completed === false ? "0" : "1",
         finished: r.finished,
         participant: r.participant,
         condition: r.condition,
@@ -245,8 +256,20 @@ export default async function handler(req, res) {
     if (kind === "training") {
       const wantCondition = condition || "label_only";
       const wantTask = taskType || "all";
-      const windowSeconds = Math.min(60, Math.max(1,
+      /* Cap raised from 60 s with the default: the whole point of deriving
+       * labels here is that the window is a research parameter, and a cap
+       * sitting on the default leaves no room above it for the sensitivity
+       * analysis that justifies the default. 300 s is well past anything
+       * defensible for "just now" and exists only as a guard rail. */
+      const windowSeconds = Math.min(300, Math.max(1,
         Number(req.query.window) || DEFAULT_WINDOW_SECONDS));
+      /* ?max_latency=... in seconds, 0 to keep every answered probe however
+       * late. Pairs with latency_ms in the probes export, so the effect of
+       * any cutoff can be checked without re-collecting. */
+      const rawLatency = Number(req.query.max_latency);
+      const maxLatencySeconds = Number.isFinite(rawLatency) && rawLatency >= 0
+        ? (rawLatency === 0 ? Infinity : rawLatency)
+        : DEFAULT_MAX_LATENCY_SECONDS;
       const taskRelated = [TASK_RELATED.DROP, TASK_RELATED.FOCUSED, TASK_RELATED.DISTRACTED]
         .includes(req.query.task_related) ? req.query.task_related : TASK_RELATED.DROP;
 
@@ -270,7 +293,8 @@ export default async function handler(req, res) {
       const out = [];
       for (const [sessionId, rows] of bySession(featureRows)) {
         const { rows: labelled } = deriveLabels(
-          rows, probesFor.get(sessionId) || [], { windowSeconds, taskRelated });
+          rows, probesFor.get(sessionId) || [],
+          { windowSeconds, taskRelated, maxLatencySeconds });
         for (const r of labelled) {
           const row = { elapsed: fixed(r.elapsed, 2), label: r.label };
           for (const name of FEATURE_COLUMNS.slice(1, -1)) row[name] = fixed(r[name], 4);

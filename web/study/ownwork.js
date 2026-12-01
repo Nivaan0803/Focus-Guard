@@ -39,7 +39,19 @@ export const DEFAULT_MINUTES = 60;
  * part of the exercise. Here it would be the opposite of the point - a
  * participant interrupted every minute is being reminded they are observed,
  * and that is the behaviour this task is designed to stop provoking. */
-export const PROBE_OPTIONS = { minGap: 240, maxGap: 420, tailGuard: 120 };
+/* Raised from every 4-7 minutes to every 2-3.5 on 2026-12-01.
+ *
+ * The 2026-12-01 pilot scheduled two probes in fifteen minutes and one
+ * survived the staleness cutoff, which is one label per quarter hour. The
+ * wider spacing was chosen so the question would not keep reminding people
+ * they were watched; that reasoning still holds, and this is a deliberate
+ * step back from it, because a session that does not interrupt anyone and
+ * produces no labels has nothing to show for the hour.
+ *
+ * tailGuard drops with it: at 120 s a fifteen-minute session lost its last
+ * two minutes to the guard for no reason, and the guard only exists to stop
+ * a probe landing with almost no window behind it. */
+export const PROBE_OPTIONS = { minGap: 120, maxGap: 210, tailGuard: 60 };
 
 /* Camera and phone only. See consequence 1 above: the window-focus signals
  * are structurally inverted for this task, so they must not reach the tree. */
