@@ -28,7 +28,7 @@ import { beep, chime } from "../lib/beep.js";
 import { holdTimerExemption } from "../lib/keepalive.js";
 import { askNotificationPermission, notifyProbe } from "../lib/notify.js";
 import {
-  submit, flush, downloadCSV, featureRowFor, studyRowFor,
+  submit, submitProgress, flush, downloadCSV, featureRowFor, studyRowFor,
   sartRowFor, trialRowsFor, probeRowsFor, probeSummary,
   STUDY_COLUMNS, FEATURE_COLUMNS, SART_COLUMNS, TRIAL_COLUMNS, PROBE_COLUMNS,
 } from "../lib/upload.js";
@@ -40,6 +40,20 @@ const workCanvas = document.getElementById("work");
 const DEFAULT_MINUTES = 15;
 const POLL_MS = 250;   // focus_study.py:145
 const TICK_MS = 90;    // main.py:496
+
+/* How often a running session posts what it has so far.
+ *
+ * Until 2026-12-01 a session uploaded once, at the very end, after the
+ * self-rating. Anyone who stopped before that sent nothing: three
+ * participants signed consent over four days and produced no session row
+ * between them. For a sixty-minute own-work design that is the whole risk -
+ * quitting at minute 55 lost all 55 minutes of it.
+ *
+ * Two minutes is a compromise. Shorter means more requests from a page whose
+ * main thread is already running two vision models; longer means more to
+ * lose. At the 1 Hz rate a backgrounded window actually samples at, this is
+ * about 120 rows a post. */
+const PROGRESS_MS = 120000;
 
 /* Run the phone detector on every Nth tick instead of all of them.
  *
@@ -148,6 +162,11 @@ function setup(receipt, taskModule) {
       resolve({
         participant: receipt.participant,
         condition: cond.value,
+        /* Minted here, before anything runs, because the progress uploads
+         * during the session and the final upload after it have to agree on
+         * which session they are. It used to be generated at the end, which
+         * was fine when there was only ever one post. */
+        id: `${receipt.participant}-${cond.value}-${Date.now()}`,
         // 120, not 30: the own-work session is an hour, and probe pauses
         // push the wall clock past that again.
         minutes: Math.max(1, Math.min(120, Number(mins.value) || taskMinutes)),
@@ -414,6 +433,12 @@ function task(session, detector, taskModule) {
      * instead of its once-per-minute one. See lib/keepalive.js - without it
      * an hour of own-work collects ~50 feature rows rather than ~3,000. */
     let keepalive = null;
+    /* How many feature rows have been acknowledged by the server. Only ever
+     * advanced on a successful post, so rows in a failed one are re-sent
+     * rather than silently skipped. */
+    let sentSeq = 0;
+    let progressTimer = null;
+    let posting = false;
 
     /* Probes. `schedule` holds seconds from task start, measured in TASK
      * time: the clock stops while a card is up, so `minutes` keeps meaning
@@ -426,11 +451,81 @@ function task(session, detector, taskModule) {
     let tickLabel = PROVENANCE.TASK;
     const probes = [];
 
+    /* Post what the session has accumulated so far.
+     *
+     * Everything here is best effort. A failure is not surfaced to the
+     * participant and not retried on a timer of its own: the rows stay
+     * unsent, sentSeq does not move, and the next post two minutes later
+     * carries them along with the newer ones. The final upload is still the
+     * one that queues to localStorage and retries, so nothing depends on any
+     * individual progress post landing.
+     *
+     * `posting` guards against overlap. A post that takes longer than
+     * PROGRESS_MS - plausible on a slow connection with a couple of thousand
+     * rows - would otherwise have a second one reading the same sentSeq and
+     * sending the same rows again. The unique index would reject the
+     * duplicates, but the upload is wasted and the two acknowledgements race
+     * to set sentSeq. */
+    const sendProgress = async () => {
+      if (done || posting || !detector) return;
+      const rows = detector.rows;
+      if (rows.length <= sentSeq && !probes.length) return;
+      posting = true;
+      try {
+        const offset = sentSeq;
+        const { uploaded, seqNext } = await submitProgress({
+          id: session.id,
+          kind: "session",
+          phase: "progress",
+          seq_offset: offset,
+          participant: session.participant,
+          condition: session.condition,
+          finished: new Date().toISOString().replace("T", " ").slice(0, 16),
+          task_type: active.summary().task_type,
+          task_version: active.summary().task_version,
+          work_category: active.summary().work_category ?? null,
+          wall_seconds: now() - started,
+          probe_seconds: probeSeconds,
+          /* A partial study row. api/submit.js requires `study` to be
+           * present, and the columns it cannot know yet - the self-rating
+           * above all - go up as empty and are filled in by the final post.
+           * seconds_away and times_left are real now and worth keeping even
+           * if this session is never finished. */
+          study: studyRowFor({
+            finished: new Date().toISOString().replace("T", " ").slice(0, 16),
+            participant: session.participant,
+            condition: session.condition,
+            minutes: session.minutes,
+            secondsAway, timesLeft,
+            selfRating: null,
+            attempted: undefined,
+            correct: undefined,
+          }),
+          probe_summary: probeSummary(probes),
+          features: rows.slice(offset),
+          probes: probeRowsFor(probes),
+          meta: { alerts: detector.score.alerts, model: describeModel(detector.model),
+                  userAgent: navigator.userAgent, source: "web" },
+        });
+        // Only move the watermark on a confirmed store, and only forward:
+        // a late acknowledgement from an earlier post must not rewind it.
+        if (uploaded && seqNext > sentSeq) sentSeq = seqNext;
+      } catch {
+        /* submitProgress does not throw, but a bad `active.summary()` from a
+         * task module could. Losing a progress post is survivable; letting it
+         * take down the session is not. */
+      } finally {
+        posting = false;
+      }
+    };
+
     const finish = () => {
       if (done) return;
       done = true;
       clearInterval(pollTimer);
       clearInterval(tickTimer);
+      clearInterval(progressTimer);
+      progressTimer = null;
       if (keepalive) { keepalive.release(); keepalive = null; }
       active.stop();
       clockEl.textContent = "";
@@ -449,6 +544,9 @@ function task(session, detector, taskModule) {
         probeSeconds,
         probesShown: nextProbe,
         rows: detector ? detector.rows : [],
+        // Where the final upload should start from, so rows already stored
+        // by the progress posts are not sent a second time.
+        seqSent: sentSeq,
         alerts: detector ? detector.score.alerts : 0,
         modelName: detector ? describeModel(detector.model) : "",
       });
@@ -584,6 +682,9 @@ function task(session, detector, taskModule) {
 
       active.start(started);
       pollTimer = setInterval(poll, POLL_MS);
+      // Only worth running when there is a detector; without one there are no
+      // feature rows and the final post carries everything there is.
+      if (detector) progressTimer = setInterval(sendProgress, PROGRESS_MS);
 
       /* Not awaited. Negotiation takes a few milliseconds but the task has
        * already started, and holding the first trial behind a peer connection
@@ -698,8 +799,11 @@ async function done(session, result, selfRating) {
   const probeRows = probeRowsFor(result.probes);
 
   const payload = {
-    id: `${session.participant}-${session.condition}-${Date.now()}`,
+    // Set when the session was configured; see setup(). The fallback is for
+    // the self-test harness, which builds a session object by hand.
+    id: session.id || `${session.participant}-${session.condition}-${Date.now()}`,
     kind: "session",
+    phase: "final",
     participant: session.participant,
     condition: session.condition,
     finished,
@@ -724,7 +828,13 @@ async function done(session, result, selfRating) {
     probe_seconds: result.probeSeconds,
     study: studyRow,
     sart: sartRow,
-    features: result.rows,
+    /* Only the rows the progress posts did not get acknowledged for. Sending
+     * all of them again would be safe - the unique index on (session_id, seq)
+     * rejects duplicates - but an hour of rows re-uploaded at the moment the
+     * participant is waiting on a "thank you" screen is the worst possible
+     * time to do it, and on a slow connection it is how the final post fails. */
+    seq_offset: result.seqSent || 0,
+    features: (result.rows || []).slice(result.seqSent || 0),
     trials: trialRows,
     probes: probeRows,
     meta: {

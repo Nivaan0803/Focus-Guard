@@ -60,6 +60,30 @@ export async function submit(payload) {
   return { uploaded: true };
 }
 
+/* A partial upload from a session still running.
+ *
+ * Deliberately NOT queued the way submit() queues. A progress post that fails
+ * is simply not acknowledged, so its rows stay unsent and ride along with the
+ * next post a couple of minutes later. Queueing each failed attempt would
+ * pile up near-duplicate payloads in localStorage over an hour, and the last
+ * one would make every earlier one redundant anyway.
+ *
+ * Returns { uploaded, seqNext }. seqNext is only meaningful when uploaded is
+ * true; the caller must not advance its offset otherwise, or the rows in the
+ * failed post would never be sent by anyone.
+ */
+export async function submitProgress(payload) {
+  try {
+    const body = await post(payload);
+    const seqNext = Number.isInteger(body && body.seqNext)
+      ? body.seqNext
+      : (payload.seq_offset || 0) + (payload.features ? payload.features.length : 0);
+    return { uploaded: true, seqNext };
+  } catch {
+    return { uploaded: false, seqNext: payload.seq_offset || 0 };
+  }
+}
+
 export async function flush() {
   const queue = readQueue();
   if (!queue.length) return { sent: 0, left: 0 };

@@ -72,6 +72,21 @@ export default async function handler(req, res) {
   }
   const workCategory = rawCategory;
 
+  /* "progress" is a partial upload from a session still running; "final" is
+   * the one sent after the participant answers the self-rating.
+   *
+   * Defaulting to "final" keeps payloads queued in localStorage by an older
+   * build working unchanged - they carry no `phase` and they are all
+   * complete sessions. */
+  const phase = body.phase === "progress" ? "progress" : "final";
+
+  /* Where this batch of feature rows sits in the session's own sequence.
+   * The client only sends rows it has not had acknowledged, so the server
+   * cannot infer the offset from the array length. It is what makes a
+   * retried progress post idempotent rather than duplicating rows. */
+  const seqOffset = Number.isInteger(body.seq_offset) && body.seq_offset >= 0
+    ? body.seq_offset : 0;
+
   const s = body.study;
   const a = body.sart || {};
   /* Probe counts come from the top-level probe_summary, which every task
@@ -114,7 +129,7 @@ export default async function handler(req, res) {
         sart_accuracy, commission_errors, commission_rate,
         omission_errors, omission_rate, rt_mean_ms, rt_sd_ms, rt_cv,
         probes_shown, probes_answered, mw_rate,
-        work_category
+        work_category, completed, last_progress_at
       ) VALUES (
         ${body.id}, ${body.participant}, ${body.condition}, ${body.finished || s.finished},
         ${num(s.minutes)}, ${num(s.attempted)}, ${num(s.correct)},
@@ -129,34 +144,84 @@ export default async function handler(req, res) {
         ${num(a.omission_errors)}, ${num(a.omission_rate)},
         ${num(a.rt_mean_ms)}, ${num(a.rt_sd_ms)}, ${num(a.rt_cv)},
         ${num(probeTotals.probes_shown)}, ${num(probeTotals.probes_answered)}, ${num(probeTotals.mw_rate)},
-        ${workCategory}
+        ${workCategory}, ${phase === "final"}, NOW()
       )
-      ON CONFLICT (id) DO NOTHING
+      ON CONFLICT (id) DO UPDATE SET
+        /* A final post overwrites whatever the progress posts left behind -
+         * it is the first message that knows the aggregates, the self-rating
+         * and the real 'finished' time, and the earlier rows carried nulls
+         * for all of them.
+         *
+         * A progress post must NOT overwrite a completed session. Posts can
+         * arrive out of order (a progress post that timed out, retried after
+         * the final one landed), and letting a late partial win would blank
+         * the aggregates of a session that actually finished and mark it
+         * abandoned. Hence the guard on every column rather than a WHERE:
+         * the row is still touched, so last_progress_at stays accurate, but
+         * nothing of substance moves backwards. */
+        finished        = CASE WHEN ${phase} = 'final' THEN EXCLUDED.finished        ELSE sessions.finished END,
+        minutes         = CASE WHEN ${phase} = 'final' THEN EXCLUDED.minutes         ELSE sessions.minutes END,
+        attempted       = CASE WHEN ${phase} = 'final' THEN EXCLUDED.attempted       ELSE sessions.attempted END,
+        correct         = CASE WHEN ${phase} = 'final' THEN EXCLUDED.correct         ELSE sessions.correct END,
+        accuracy        = CASE WHEN ${phase} = 'final' THEN EXCLUDED.accuracy        ELSE sessions.accuracy END,
+        correct_per_min = CASE WHEN ${phase} = 'final' THEN EXCLUDED.correct_per_min ELSE sessions.correct_per_min END,
+        self_rating     = CASE WHEN ${phase} = 'final' THEN EXCLUDED.self_rating     ELSE sessions.self_rating END,
+        wall_seconds    = CASE WHEN ${phase} = 'final' THEN EXCLUDED.wall_seconds    ELSE sessions.wall_seconds END,
+        probe_seconds   = CASE WHEN ${phase} = 'final' THEN EXCLUDED.probe_seconds   ELSE sessions.probe_seconds END,
+        sart_trials         = CASE WHEN ${phase} = 'final' THEN EXCLUDED.sart_trials         ELSE sessions.sart_trials END,
+        sart_targets        = CASE WHEN ${phase} = 'final' THEN EXCLUDED.sart_targets        ELSE sessions.sart_targets END,
+        sart_go_trials      = CASE WHEN ${phase} = 'final' THEN EXCLUDED.sart_go_trials      ELSE sessions.sart_go_trials END,
+        sart_dropped_trials = CASE WHEN ${phase} = 'final' THEN EXCLUDED.sart_dropped_trials ELSE sessions.sart_dropped_trials END,
+        sart_accuracy       = CASE WHEN ${phase} = 'final' THEN EXCLUDED.sart_accuracy       ELSE sessions.sart_accuracy END,
+        commission_errors   = CASE WHEN ${phase} = 'final' THEN EXCLUDED.commission_errors   ELSE sessions.commission_errors END,
+        commission_rate     = CASE WHEN ${phase} = 'final' THEN EXCLUDED.commission_rate     ELSE sessions.commission_rate END,
+        omission_errors     = CASE WHEN ${phase} = 'final' THEN EXCLUDED.omission_errors     ELSE sessions.omission_errors END,
+        omission_rate       = CASE WHEN ${phase} = 'final' THEN EXCLUDED.omission_rate       ELSE sessions.omission_rate END,
+        rt_mean_ms          = CASE WHEN ${phase} = 'final' THEN EXCLUDED.rt_mean_ms          ELSE sessions.rt_mean_ms END,
+        rt_sd_ms            = CASE WHEN ${phase} = 'final' THEN EXCLUDED.rt_sd_ms            ELSE sessions.rt_sd_ms END,
+        rt_cv               = CASE WHEN ${phase} = 'final' THEN EXCLUDED.rt_cv               ELSE sessions.rt_cv END,
+        /* These three keep moving on every post: a session abandoned halfway
+         * should still report how long the participant was away and how many
+         * probes they got through. */
+        seconds_away    = EXCLUDED.seconds_away,
+        times_left      = EXCLUDED.times_left,
+        probes_shown    = EXCLUDED.probes_shown,
+        probes_answered = EXCLUDED.probes_answered,
+        mw_rate         = EXCLUDED.mw_rate,
+        alerts          = EXCLUDED.alerts,
+        work_category   = COALESCE(EXCLUDED.work_category, sessions.work_category),
+        /* Once true, always true - a stale progress post cannot un-finish a
+         * session that completed. */
+        completed        = sessions.completed OR (${phase} = 'final'),
+        last_progress_at = NOW()
       RETURNING id`;
 
-    // A retry of an already-stored session: acknowledge without re-inserting
-    // its child rows. The UNIQUE constraints on sart_trials and
-    // probe_responses make that safe even if this guard is ever disturbed.
-    if (inserted.rowCount === 0) {
-      return res.status(200).json({ ok: true, duplicate: true, id: body.id });
-    }
-
+    /* seq is the row's index in the session's own stream, which the client
+     * supplies as seq_offset plus position. It is what makes a progress post
+     * that times out safe to retry: the rows that did land are rejected by
+     * the unique index instead of being stored twice.
+     *
+     * It is deliberately not derived from elapsed, which is not unique - the
+     * calibration and task phases measure it from different origins and the
+     * live data already holds collisions between them. */
     for (let i = 0; i < rows.length; i += CHUNK) {
       const chunk = rows.slice(i, i + CHUNK);
-      await Promise.all(chunk.map((r) => q`
+      await Promise.all(chunk.map((r, j) => q`
         INSERT INTO feature_rows (
-          session_id, elapsed, task_tab_active, tab_switches_per_min,
+          session_id, seq, elapsed, task_tab_active, tab_switches_per_min,
           time_on_current_tab, keyboard_inactivity, mouse_inactivity,
           calibrated, face_visible, head_pitch, head_yaw, iris_delta,
           eye_openness, phone_present, label
         ) VALUES (
-          ${body.id}, ${num(r.elapsed)}, ${num(r.task_tab_active)},
+          ${body.id}, ${seqOffset + i + j},
+          ${num(r.elapsed)}, ${num(r.task_tab_active)},
           ${num(r.tab_switches_per_min)}, ${num(r.time_on_current_tab)},
           ${num(r.keyboard_inactivity)}, ${num(r.mouse_inactivity)},
           ${num(r.calibrated)}, ${num(r.face_visible)}, ${num(r.head_pitch)},
           ${num(r.head_yaw)}, ${num(r.iris_delta)}, ${num(r.eye_openness)},
           ${num(r.phone_present)}, ${r.label || "unlabelled"}
-        )`));
+        )
+        ON CONFLICT (session_id, seq) DO NOTHING`));
     }
 
     for (let i = 0; i < trials.length; i += CHUNK) {
@@ -187,7 +252,12 @@ export default async function handler(req, res) {
     return res.status(200).json({
       ok: true,
       id: body.id,
+      phase,
       taskType,
+      // What the client needs to advance its own seq_offset. It is the
+      // offset it sent plus what it sent, not a count of what was actually
+      // inserted: rows rejected as duplicates are still safely stored.
+      seqNext: seqOffset + rows.length,
       featureRows: rows.length,
       trials: trials.length,
       probes: probes.length,
