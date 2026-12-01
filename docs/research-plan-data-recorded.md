@@ -3,7 +3,7 @@
 Drafted for the Data Collection / Procedures section of the ISEF research
 plan, and for answering the SRC's questions about what the study captures.
 
-Accurate as of **2026-11-29**, describing the deployed study. If the software
+Accurate as of **2026-12-01**, describing the deployed study. If the software
 changes what it records, change this with it.
 
 ---
@@ -40,9 +40,12 @@ question is announced by a desktop notification as well as a chime; the
 notification displays a generic prompt containing no participant code and
 nothing about the work, and permission for it is requested at the start of the
 session and may be refused without affecting participation. A response given
-more than sixty seconds after the question appeared is recorded but excluded
+more than three minutes after the question appeared is recorded but excluded
 from analysis, because it describes a different moment from the one the
-question asked about. At the
+question asked about. Measurements are
+uploaded periodically while the session runs rather than only at the end, so
+that a participant who stops early still contributes the part they completed;
+sessions are marked according to whether they ran to completion. At the
 end of each session the study stores the participant's assigned code, the
 experimental condition, the session length, the number of times and total
 duration for which the study window lost focus, a self-reported focus rating
@@ -99,17 +102,33 @@ the five-minute threshold, so the cliff was never reached and the guard was
 never exercised. Before trusting an hour-long session, check that no gap in it
 approaches 60,000 ms.
 
-**Probes are the weak point of the own-work design, not the sampling.** The
-2026-11-29 pilot scheduled one probe in eleven minutes and the participant,
-working in another window, did not notice it for 270 s. An answer that late
-reports a different moment from the one the question asked about, so it cannot
-label anything — the session yielded zero usable labels from a clean
-eleven minutes of data. Desktop notifications were added in response
-(`web/lib/notify.js`) and `lib/labels.js` now discards answers over
-`DEFAULT_MAX_LATENCY_SECONDS`. **Check the latency distribution in the next
-pilot before planning any hour-long session:** if answers are still arriving
-minutes late, the number of usable labels per hour is the binding constraint
-on this whole study, and no amount of feature data compensates for it.
+**Notifications fixed probe latency; yield was still the binding
+constraint.** The 2026-11-29 pilot's one probe went unnoticed for 270 s. With
+desktop notifications the 2026-12-01 pilot answered one probe in **5 s** and
+the other in 144 s. But that session still labelled only 15 of its 1,313 task
+rows — **1.1%** — because probes were 4–7 minutes apart, each labelled 15
+seconds, and a backgrounded window samples at 1 Hz.
+
+Three parameters were widened on 2026-12-01: probe spacing to 2–3.5 minutes
+(~21 per hour instead of ~10), the labelling window to 60 s, and the
+staleness cutoff to 180 s. Re-deriving the same pilot gives **120 labelled
+rows, 9.1%, evenly split between focused and distracted** — from data already
+collected, with no new session.
+
+**Be careful how that number is described.** 120 rows is not 120 independent
+observations. They come from two probes in one session: two labelled moments,
+sampled 60 times each. Rows within a window are heavily autocorrelated, so any
+evaluation that splits them randomly between train and test will report an
+accuracy that means nothing. Split by session, or at minimum by probe.
+
+**Each of the three widenings trades accuracy for volume, and the trade is
+unmeasured.** Attention can shift inside a 60-second window; a 144-second-late
+answer describes a later moment than the one it labels. All three are export
+parameters, not collection parameters — `?window=` and `?max_latency=`, with
+`latency_ms` kept per probe — so the sensitivity analysis is three downloads.
+Run it before quoting any accuracy figure: re-derive at 15/30/60 s and
+60/120/180 s and report whether the distracted-class F1 actually improves or
+merely the row count does.
 
 **Keep this in step with the software.** The claims here are checkable in the
 code, and an SRC may ask:
@@ -125,6 +144,7 @@ code, and an SRC may ask:
 | Work category is a fixed list | `web/study/ownwork.js` CATEGORIES; enforced again in `web/api/submit.js` |
 | Notification carries nothing identifying | `web/lib/notify.js` TITLE and BODY are constants |
 | Late answers excluded | `web/lib/labels.js` DEFAULT_MAX_LATENCY_SECONDS |
+| Partial sessions retained and flagged | `web/api/schema_progress.sql`; `completed` in the session exports |
 | Signature stored as a hash | `consent_receipts.signature_hash` |
 
 **The second paragraph is the one the SRC will read closely.** Keep it even if
