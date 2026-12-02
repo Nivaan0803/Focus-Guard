@@ -38,6 +38,11 @@ const camEl = document.getElementById("cam");
 const workCanvas = document.getElementById("work");
 
 const DEFAULT_MINUTES = 15;
+
+/* The conditions api/submit.js accepts. Kept beside the <select> that offers
+ * them and the ?condition= preset that pre-picks one, so the three cannot
+ * drift apart. */
+const CONDITIONS = ["alerts", "no_alerts", "label_only"];
 const POLL_MS = 250;   // focus_study.py:145
 const TICK_MS = 90;    // main.py:496
 
@@ -128,7 +133,18 @@ function setup(receipt, taskModule) {
     `);
 
     const cond = $("#cond"), mins = $("#mins"), go = $("#go"), note = $("#note");
-    if (presetCondition === "alerts" || presetCondition === "no_alerts") {
+    /* label_only belongs here as much as the other two.
+     *
+     * It was left out, so a personal link carrying ?condition=label_only
+     * silently fell through to "Choose..." and the participant picked from
+     * the dropdown themselves. Three of the four sessions collected so far
+     * ran as `alerts` for that reason, and kind=training only accepts
+     * label_only - so all three produced no trainable rows at all.
+     *
+     * Validated against the same list the server enforces rather than a
+     * second copy of it, so an unknown value still falls through to the
+     * dropdown instead of being set blindly. */
+    if (CONDITIONS.includes(presetCondition)) {
       cond.value = presetCondition;
     }
 
