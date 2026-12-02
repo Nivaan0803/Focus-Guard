@@ -8,7 +8,7 @@ and the one thing that ruins this session is someone trying to look focused.
 SRC-approved version and `pdfPresent` is true — the draft form says on every
 page that it is not for use with participants. And that the link's
 `participant=` code is one nobody has used; codes already taken are P01, P02,
-P03, P08, P99, T1, T3.
+P03, P04, P05, P08, P99, T1, T3.
 
 ---
 
@@ -20,10 +20,24 @@ nothing is left to a dropdown. The condition matters more than it looks:
 of the first four sessions were run as `alerts` by mistake and produced no
 trainable data at all.
 
-| Participant | Link |
-| --- | --- |
-| P04 | `https://focus-guard-study.vercel.app/study?participant=P04&condition=label_only&minutes=30` |
-| P05 | `https://focus-guard-study.vercel.app/study?participant=P05&condition=label_only&minutes=30` |
+| Participant | Link | Note |
+| --- | --- | --- |
+| P02 | `https://focus-guard-study.vercel.app/study?participant=P02&condition=label_only&minutes=30` | already consented to v6 |
+| P03 | `https://focus-guard-study.vercel.app/study?participant=P03&condition=label_only&minutes=30` | consented to v5; will re-sign |
+| P04 | `https://focus-guard-study.vercel.app/study?participant=P04&condition=label_only&minutes=30` | new |
+| P05 | `https://focus-guard-study.vercel.app/study?participant=P05&condition=label_only&minutes=30` | new |
+
+P02 and P03 signed consent earlier and never completed a session. Reusing
+their original codes is deliberate: it keeps each person's consent receipt
+and their eventual session under one code. Nothing is overwritten, because a
+session id carries its own timestamp.
+
+Two things follow from reusing a code. The consent gate skips for anyone
+whose stored consent already matches the live form version on that browser,
+so P02 goes straight to setup while P03, who signed v5, signs again. And
+opening the link runs the pending-upload flush, so if either of them has a
+session stranded in that browser's storage it uploads on load - before they
+start a new one.
 
 To make another: same URL, change `participant=`. `minutes=` can be anything
 from 1 to 120; 30 gives about ten attention questions.
