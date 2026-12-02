@@ -7,7 +7,8 @@ Usage:
 Written for the AI-use disclosure, which has to be submitted as a document
 rather than read in a repository. It handles the subset of Markdown that file
 uses: headings, paragraphs, bullet lists, tables, horizontal rules, bold and
-inline code. It is not a general Markdown implementation and does not pretend
+inline code - plus images, fenced code, and $inline$ / $$display$$ math
+(translated to matplotlib mathtext), added for heuristic-tree.md. It is not a general Markdown implementation and does not pretend
 to be - anything it does not understand is rendered as plain text rather than
 silently dropped, so nothing disappears from a document that may be read by a
 reviewer.
@@ -35,7 +36,62 @@ INLINE = re.compile(r"\*\*(.+?)\*\*|\*(.+?)\*|`(.+?)`|\[(.+?)\]\(.+?\)")
 
 
 def plain(text: str) -> str:
-    return INLINE.sub(lambda m: next(g for g in m.groups() if g is not None), text)
+    # Math spans are left alone: matplotlib renders $...$ itself, and the
+    # bold/italic pattern would otherwise eat the * and _ inside them.
+    parts = re.split(r"(\$[^$]+\$)", text)
+    return "".join("$" + mathtext(p[1:-1]) + "$"
+                   if p.startswith("$") and p.endswith("$") and len(p) > 1
+                   else INLINE.sub(lambda m: next(g for g in m.groups() if g is not None), p)
+                   for p in parts)
+
+
+def _strip_command(expr: str, name: str, keep) -> str:
+    """Replace \\name{arg} (brace-balanced) with keep(arg)."""
+    out, i, tag = [], 0, "\\" + name + "{"
+    while True:
+        j = expr.find(tag, i)
+        if j < 0:
+            out.append(expr[i:])
+            return "".join(out)
+        out.append(expr[i:j])
+        k, depth = j + len(tag), 1
+        while k < len(expr) and depth:
+            depth += {"{": 1, "}": -1}.get(expr[k], 0)
+            k += 1
+        out.append(keep(expr[j + len(tag):k - 1]))
+        i = k
+
+
+def mathtext(expr: str) -> str:
+    """Translate the LaTeX a Markdown renderer (GitHub's MathJax) accepts into
+    the smaller dialect matplotlib's mathtext understands, so one source file
+    reads correctly in both places."""
+    expr = " ".join(expr.split())
+    if r"\underbrace" in expr:
+        # Drop the numeric labels under each brace, then the brace itself.
+        expr = re.sub(r"\}_\{\d+\}", "}", expr)
+        expr = _strip_command(expr, "underbrace", lambda a: a)
+    expr = re.sub(r"\\[bB]igg?(?=[()\[\]|])", "", expr)
+    for name in ("text", "operatorname"):
+        expr = _strip_command(expr, name, lambda a: r"\mathrm{" + a.replace(" ", r"\ ") + "}")
+    for old, new in ((r"\tfrac", r"\frac"), (r"\iff", r"\Leftrightarrow"),
+                     (r"\lnot", r"\neg "), (r"\lor", r"\vee"), (r"\land", r"\wedge"),
+                     (r"\!", "")):
+        expr = expr.replace(old, new)
+    expr = re.sub(r"\\(le|ge)(?![a-zA-Z])", r"\\\1q", expr)
+    return expr
+
+
+NBSP = " "
+
+
+def _wrap(body: str, width: int):
+    """textwrap.wrap that never breaks inside a $...$ math span: a span split
+    across two lines has an odd number of $ on each and renders as garbage.
+    Spaces inside a span are made non-breaking (textwrap does not split on
+    them) and put back after wrapping."""
+    body = re.sub(r"\$[^$]+\$", lambda m: m.group(0).replace(" ", NBSP), body)
+    return [line.replace(NBSP, " ") for line in textwrap.wrap(body, width)]
 
 
 class Doc:
@@ -75,7 +131,7 @@ class Doc:
              family="sans-serif", wrap=None):
         lead = size * 1.6 / 72.0 / PAGE_H
         width = wrap or int((RIGHT - LEFT - indent) * PAGE_W * 72 / (size * 0.52))
-        lines = textwrap.wrap(body, max(20, width)) if body.strip() else [""]
+        lines = _wrap(body, max(20, width)) if body.strip() else [""]
         for chunk in lines:
             self.room(lead)
             self.fig.text(LEFT + indent, self.y, chunk, ha="left", va="top",
@@ -97,7 +153,7 @@ class Doc:
 
     def bullet(self, body, size=9.5):
         lead = size * 1.6 / 72.0 / PAGE_H
-        lines = textwrap.wrap(body, 104)
+        lines = _wrap(body, 104)
         self.room(lead * len(lines))
         self.fig.text(LEFT + 0.008, self.y, "•", ha="left", va="top", fontsize=size)
         for chunk in lines:
@@ -154,6 +210,59 @@ class Doc:
                 self.y -= lead * 0.15
         self.gap(0.010)
 
+    def math(self, expr, size=12):
+        """A display equation, centred, from a $$...$$ block."""
+        lead = size * 2.6 / 72.0 / PAGE_H
+        self.gap(0.004)
+        self.room(lead)
+        self.fig.text((LEFT + RIGHT) / 2, self.y - lead / 2, "$" + mathtext(expr) + "$",
+                      ha="center", va="center", fontsize=size)
+        self.y -= lead
+        self.gap(0.006)
+
+    def code(self, lines, size=8.0):
+        lead = size * 1.55 / 72.0 / PAGE_H
+        self.gap(0.004)
+        for line in lines:
+            self.room(lead)
+            # Escape $ so a shell prompt or price is not parsed as math.
+            self.fig.text(LEFT + 0.02, self.y, line.replace("$", r"\$") or " ",
+                          ha="left", va="top", fontsize=size, family="monospace",
+                          color="#333333")
+            self.y -= lead
+        self.gap(0.010)
+
+    def image(self, path, alt=""):
+        """A picture scaled to the text width, kept on one page."""
+        try:
+            img = self.plt.imread(str(path))
+        except Exception:
+            self.text(f"[image not found: {path}]", color="#aa0000")
+            return
+        h_px, w_px = img.shape[:2]
+        width = RIGHT - LEFT
+        height = width * (h_px / w_px) * (PAGE_W / PAGE_H)
+        max_h = TOP - BOTTOM - 0.03
+        if height > max_h:                     # too tall: shrink, keep aspect
+            width *= max_h / height
+            height = max_h
+        # Shrink to the space left on this page rather than leave most of it
+        # blank, as long as that keeps the picture at a readable size.
+        avail = self.y - BOTTOM - 0.03
+        if height > avail >= 0.6 * height:
+            width *= avail / height
+            height = avail
+        self.gap(0.006)
+        self.room(height + 0.02)
+        left = LEFT + ((RIGHT - LEFT) - width) / 2
+        ax = self.fig.add_axes([left, self.y - height, width, height])
+        ax.imshow(img)
+        ax.axis("off")
+        self.y -= height
+        if alt:
+            self.text(alt, size=8, color="#666666")
+        self.gap(0.010)
+
     def finish(self):
         self._stamp()
         self.pdf.savefig(self.fig)
@@ -165,7 +274,7 @@ def split_row(line: str):
     return [plain(c.strip()) for c in line.strip().strip("|").split("|")]
 
 
-def render(md: str, out: Path, footer: str) -> int:
+def render(md: str, out: Path, footer: str, base: Path | None = None) -> int:
     try:
         import matplotlib
         matplotlib.use("Agg")
@@ -195,6 +304,44 @@ def render(md: str, out: Path, footer: str) -> int:
 
             if not stripped:
                 flush(); i += 1; continue
+
+            # Fenced code. A ```mermaid block is skipped: it is the source of a
+            # diagram GitHub draws, and the document is expected to carry the
+            # same diagram as an image for print (as heuristic-tree.md does).
+            if stripped.startswith("```"):
+                flush()
+                lang = stripped[3:].strip().lower()
+                body = []
+                i += 1
+                while i < len(lines) and not lines[i].strip().startswith("```"):
+                    body.append(lines[i].rstrip())
+                    i += 1
+                i += 1
+                if lang != "mermaid":
+                    doc.code(body)
+                continue
+
+            # Display math: $$ on its own line, or $$...$$ on one line.
+            if stripped.startswith("$$"):
+                flush()
+                if stripped != "$$" and stripped.endswith("$$") and len(stripped) > 4:
+                    doc.math(stripped[2:-2]); i += 1; continue
+                body = [stripped[2:]]
+                i += 1
+                while i < len(lines) and not lines[i].strip().endswith("$$"):
+                    body.append(lines[i].strip())
+                    i += 1
+                if i < len(lines):
+                    body.append(lines[i].strip()[:-2])
+                i += 1
+                doc.math(" ".join(body))
+                continue
+
+            image = re.match(r"^!\[(.*?)\]\((.+?)\)$", stripped)
+            if image:
+                flush()
+                doc.image((base or Path(".")) / image.group(2), plain(image.group(1)))
+                i += 1; continue
 
             if stripped.startswith("#"):
                 flush()
@@ -246,7 +393,8 @@ def main(argv) -> None:
         sys.exit(f"No file at {args.source}")
     out = args.out or args.source.with_suffix(".pdf")
     pages = render(args.source.read_text(encoding="utf-8"), out,
-                   args.footer if args.footer is not None else args.source.name)
+                   args.footer if args.footer is not None else args.source.name,
+                   base=args.source.parent)
     print(f"Wrote {out}  ({pages} page(s))")
 
 

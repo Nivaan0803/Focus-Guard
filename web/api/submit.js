@@ -18,6 +18,37 @@ const CHUNK = 500;
  * labels are not collected exclusively under the intervention being measured.
  * See docs/sart-redesign.md s2.1. */
 const CONDITIONS = new Set(["alerts", "no_alerts", "label_only"]);
+
+/* How far a session got, and the order those steps happen in.
+ *
+ * The rank is what stops a session going backwards. Progress posts can
+ * arrive late or out of order - one that timed out during calibration and
+ * was retried after the participant finished would otherwise rewrite a
+ * completed session as "calibrating". Only a higher rank wins. */
+const STAGE_RANK = {
+  setup: 1,
+  camera_failed: 2,
+  calibrating: 3,
+  running: 4,
+  done: 5,
+};
+
+/* The DOMException names getUserMedia and the MediaPipe loader actually
+ * throw. Whitelisted rather than passed through because err.message names
+ * the physical device on some platforms ("Integrated Webcam (04f2:b6d9)"),
+ * and a hardware identifier has no place in a de-identified table. Anything
+ * unrecognised is stored as "other": that it failed is the useful part. */
+const STAGE_DETAILS = new Set([
+  "NotAllowedError",    // the participant denied the camera, or policy did
+  "NotFoundError",      // no camera on the machine
+  "NotReadableError",   // camera busy in another application
+  "OverconstrainedError",
+  "AbortError",
+  "SecurityError",
+  "TypeError",          // getUserMedia missing, usually an insecure origin
+  "model_load_failed",  // MediaPipe wasm or the task files would not load
+  "other",
+]);
 const TASK_TYPES = new Set(["arithmetic", "sart", "dataentry", "ownwork"]);
 
 /* The fixed vocabulary from web/study/ownwork.js. Validated rather than
@@ -80,6 +111,19 @@ export default async function handler(req, res) {
    * complete sessions. */
   const phase = body.phase === "progress" ? "progress" : "final";
 
+  /* A final post is `done` whatever it claims; otherwise take the client's
+   * stage if it is one we know. An unknown stage becomes null rather than a
+   * 400: losing the visibility this exists to provide, over a value we did
+   * not recognise, would be exactly the wrong trade. */
+  const rawStage = typeof body.stage === "string" ? body.stage : null;
+  const stage = phase === "final"
+    ? "done"
+    : (Object.prototype.hasOwnProperty.call(STAGE_RANK, rawStage) ? rawStage : null);
+  const stageRank = stage ? STAGE_RANK[stage] : 0;
+  const stageDetail = stage === "camera_failed"
+    ? (STAGE_DETAILS.has(body.stage_detail) ? body.stage_detail : "other")
+    : null;
+
   /* Where this batch of feature rows sits in the session's own sequence.
    * The client only sends rows it has not had acknowledged, so the server
    * cannot infer the offset from the array length. It is what makes a
@@ -129,7 +173,7 @@ export default async function handler(req, res) {
         sart_accuracy, commission_errors, commission_rate,
         omission_errors, omission_rate, rt_mean_ms, rt_sd_ms, rt_cv,
         probes_shown, probes_answered, mw_rate,
-        work_category, completed, last_progress_at
+        work_category, completed, last_progress_at, stage, stage_detail
       ) VALUES (
         ${body.id}, ${body.participant}, ${body.condition}, ${body.finished || s.finished},
         ${num(s.minutes)}, ${num(s.attempted)}, ${num(s.correct)},
@@ -144,7 +188,7 @@ export default async function handler(req, res) {
         ${num(a.omission_errors)}, ${num(a.omission_rate)},
         ${num(a.rt_mean_ms)}, ${num(a.rt_sd_ms)}, ${num(a.rt_cv)},
         ${num(probeTotals.probes_shown)}, ${num(probeTotals.probes_answered)}, ${num(probeTotals.mw_rate)},
-        ${workCategory}, ${phase === "final"}, NOW()
+        ${workCategory}, ${phase === "final"}, NOW(), ${stage}, ${stageDetail}
       )
       ON CONFLICT (id) DO UPDATE SET
         /* A final post overwrites whatever the progress posts left behind -
@@ -193,6 +237,16 @@ export default async function handler(req, res) {
         /* Once true, always true - a stale progress post cannot un-finish a
          * session that completed. */
         completed        = sessions.completed OR (${phase} = 'final'),
+        /* Forward only, by rank. A post that arrives out of order carries an
+         * older stage, and must not pull the session back to it. */
+        stage = CASE
+          WHEN ${stageRank} > COALESCE(
+            CASE sessions.stage
+              WHEN 'setup' THEN 1 WHEN 'camera_failed' THEN 2
+              WHEN 'calibrating' THEN 3 WHEN 'running' THEN 4
+              WHEN 'done' THEN 5 ELSE 0 END, 0)
+          THEN ${stage} ELSE sessions.stage END,
+        stage_detail = COALESCE(${stageDetail}, sessions.stage_detail),
         last_progress_at = NOW()
       RETURNING id`;
 
@@ -253,6 +307,7 @@ export default async function handler(req, res) {
       ok: true,
       id: body.id,
       phase,
+      stage,
       taskType,
       // What the client needs to advance its own seq_offset. It is the
       // offset it sent plus what it sent, not a count of what was actually

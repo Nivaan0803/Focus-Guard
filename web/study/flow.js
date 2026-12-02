@@ -43,6 +43,53 @@ const DEFAULT_MINUTES = 15;
  * them and the ?condition= preset that pre-picks one, so the three cannot
  * drift apart. */
 const CONDITIONS = ["alerts", "no_alerts", "label_only"];
+
+/* Tell the server how far this session got.
+ *
+ * Four participants signed consent and produced no session row at all, and
+ * afterwards there was no way to tell whether they had quit at the setup
+ * screen, been blocked by their camera, abandoned the task halfway, or
+ * finished and failed to upload. All four looked the same from the server:
+ * a consent receipt, then nothing.
+ *
+ * This is best effort and never blocks anything. A stage that fails to send
+ * leaves the session exactly as it would have been without this call, which
+ * is what the last four taught: the reporting must never be able to cost a
+ * session.
+ */
+async function reportStage(session, stage, detail = null) {
+  if (!session || !session.id) return;
+  try {
+    await submitProgress({
+      id: session.id,
+      kind: "session",
+      phase: "progress",
+      stage,
+      stage_detail: detail,
+      seq_offset: 0,
+      participant: session.participant,
+      condition: session.condition,
+      finished: new Date().toISOString().replace("T", " ").slice(0, 16),
+      task_type: session.taskType ?? null,
+      study: studyRowFor({
+        finished: new Date().toISOString().replace("T", " ").slice(0, 16),
+        participant: session.participant,
+        condition: session.condition,
+        minutes: session.minutes,
+        secondsAway: 0,
+        timesLeft: 0,
+        selfRating: null,
+        attempted: undefined,
+        correct: undefined,
+      }),
+      features: [],
+      probes: [],
+      meta: { source: "web", userAgent: navigator.userAgent },
+    });
+  } catch {
+    /* submitProgress does not throw, but nothing here is worth a session. */
+  }
+}
 const POLL_MS = 250;   // focus_study.py:145
 const TICK_MS = 90;    // main.py:496
 
@@ -493,6 +540,7 @@ function task(session, detector, taskModule) {
           id: session.id,
           kind: "session",
           phase: "progress",
+          stage: "running",
           seq_offset: offset,
           participant: session.participant,
           condition: session.condition,
@@ -700,7 +748,67 @@ function task(session, detector, taskModule) {
       pollTimer = setInterval(poll, POLL_MS);
       // Only worth running when there is a detector; without one there are no
       // feature rows and the final post carries everything there is.
-      if (detector) progressTimer = setInterval(sendProgress, PROGRESS_MS);
+      if (detector) {
+        progressTimer = setInterval(sendProgress, PROGRESS_MS);
+        /* And once right now, so the row says `running` from the first
+         * second. Waiting for the first interval would leave anyone who
+         * quits inside the first two minutes looking like someone who never
+         * started the task at all - the exact confusion this is here to
+         * remove. */
+        sendProgress();
+      } else {
+        reportStage(session, "running");
+      }
+
+      /* A tab closing is the single most common way a session ends early,
+       * and a two-minute timer can be up to two minutes behind when it
+       * happens. pagehide fires on close, navigation and (on iOS) the app
+       * going to the background, which is as close to "they are leaving" as
+       * the browser will say.
+       *
+       * sendBeacon, not fetch: the page is being torn down and a normal
+       * request is cancelled with it. The browser takes the payload and
+       * delivers it afterwards. It returns false if the payload is too
+       * large, in which case those rows simply wait for the next ordinary
+       * post, if there is one. */
+      addEventListener("pagehide", () => {
+        if (done || !detector) return;
+        const rows = detector.rows;
+        if (rows.length <= sentSeq) return;
+        try {
+          navigator.sendBeacon("/api/submit", new Blob([JSON.stringify({
+            id: session.id,
+            kind: "session",
+            phase: "progress",
+            stage: "running",
+            seq_offset: sentSeq,
+            participant: session.participant,
+            condition: session.condition,
+            finished: new Date().toISOString().replace("T", " ").slice(0, 16),
+            task_type: active.summary().task_type,
+            task_version: active.summary().task_version,
+            work_category: active.summary().work_category ?? null,
+            wall_seconds: now() - started,
+            probe_seconds: probeSeconds,
+            study: studyRowFor({
+              finished: new Date().toISOString().replace("T", " ").slice(0, 16),
+              participant: session.participant,
+              condition: session.condition,
+              minutes: session.minutes,
+              secondsAway, timesLeft,
+              selfRating: null,
+              attempted: undefined,
+              correct: undefined,
+            }),
+            probe_summary: probeSummary(probes),
+            features: rows.slice(sentSeq),
+            probes: probeRowsFor(probes),
+            meta: { source: "web-beacon", userAgent: navigator.userAgent },
+          })], { type: "application/json" }));
+        } catch {
+          /* Nothing useful to do while the page is closing. */
+        }
+      });
 
       /* Not awaited. Negotiation takes a few milliseconds but the task has
        * already started, and holding the first trial behind a peer connection
@@ -988,6 +1096,12 @@ async function main() {
 
   const receipt = await gate(app);
   const session = await setup(receipt, taskModule);
+  session.taskType = taskModule.TASK_TYPE;
+
+  /* Not awaited. It creates the session row so that a participant who stops
+   * here is visible as someone who reached setup, rather than as nothing at
+   * all - but making them wait on a request first would be the wrong trade. */
+  reportStage(session, "setup");
 
   /* label_only gets a camera too. It is the session that produces labelled
    * training data, so a run without one collects nothing to label - which is
@@ -1006,12 +1120,25 @@ async function main() {
     try {
       await detector.start();
     } catch (err) {
+      /* THIS used to return without recording anything anywhere.
+       *
+       * For a study that depends entirely on a webcam, a blocked camera is
+       * the most likely way to lose a participant, and it was the one
+       * failure guaranteed to leave no trace: the researcher saw a consent
+       * receipt and no session, exactly as if the person had never started.
+       *
+       * Only the exception's name goes up. err.message names the physical
+       * device on some platforms, and a hardware identifier does not belong
+       * in a de-identified table. Awaited, unlike the others, because the
+       * page stops here - there is no later request to carry it. */
+      await reportStage(session, "camera_failed", err && err.name ? err.name : "other");
       view(`<div class="card"><h2>Camera problem</h2>
         <p>${esc(err.message)}</p>
         <p class="small muted">Tell the researcher. You can reload to try again.</p>
         </div>`);
       return;
     }
+    reportStage(session, "calibrating");
     await calibrate(detector);
   }
 

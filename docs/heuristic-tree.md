@@ -160,10 +160,11 @@ target $x_t = 1$ (distracted) or $0$ (focused), and a score $s$ moves part
 of the way toward it:
 
 $$
-s_{t+1} = s_t + \alpha\,(x_t - s_t),
-\qquad
-\alpha = \begin{cases} 0.45 & x_t \ge s_t \;\text{(rising)} \\ 0.18 & x_t < s_t \;\text{(falling)} \end{cases}
+s_{t+1} = s_t + \alpha\,(x_t - s_t)
 $$
+
+with $\alpha = 0.45$ while the score is rising ($x_t \ge s_t$) and
+$\alpha = 0.18$ while it is falling ($x_t < s_t$).
 
 This is **exponential smoothing**, also called a leaky integrator. If
 distraction holds steady from $s = 0$, the formula has a closed form:
@@ -237,7 +238,7 @@ wrongly flagged 19 of 60 on-task rows.
 
 ![Labelled rows against the camera box](figures/heuristic_pose_box.png)
 
-| | median box score $b$ | rows with $b > 1$ (face visible) |
+| | median box score b | rows with b > 1 (face visible) |
 |---|---|---|
 | self-report *focused* | 0.47 | 10 / 55 |
 | self-report *distracted* | **0.24** | 3 / 53 |
@@ -270,10 +271,10 @@ The root here is 60/60, so $G = 1 - (0.5^2 + 0.5^2) = 0.5$.
 **Worked example: an honest feature.** The best head-pitch split is
 $\Delta\text{pitch} \le 4.56°$:
 
-| | focused | distracted | $G$ |
+| | focused | distracted | G |
 |---|---|---|---|
-| left ($\le 4.56$), 72 rows | 21 | 51 | $1 - (0.292^2 + 0.708^2) = 0.413$ |
-| right ($> 4.56$), 48 rows | 39 | 9 | $1 - (0.813^2 + 0.188^2) = 0.305$ |
+| left (≤ 4.56), 72 rows | 21 | 51 | 1 − (0.292² + 0.708²) = 0.413 |
+| right (> 4.56), 48 rows | 39 | 9 | 1 − (0.813² + 0.188²) = 0.305 |
 
 Weighted child $G = 0.6 \times 0.413 + 0.4 \times 0.305 = 0.370$, so the gain
 is **0.130**.
