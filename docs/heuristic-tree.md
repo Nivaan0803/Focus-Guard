@@ -183,8 +183,13 @@ The asymmetry is intentional. Real distraction is detected fast, and one
 stray "focused" tick in the middle of a distraction does not reset the
 meter. An alert then also needs the score to stay at or above 0.55 for a
 **3 s grace period**, with at least 4 s between alerts. In seconds this
-depends on the tick rate: the foreground target is 90 ms (median measured:
-440 ms), and a backgrounded window samples at about 1 Hz.
+depends on the tick rate: the foreground target is 90 ms, and a
+backgrounded window samples at about 1 Hz. Both are now measured: the
+foreground median is **90 ms**, dead on target, in all three own-work
+sessions, and every gap recorded while a window was genuinely backgrounded
+was 1000 ms. The 440-460 ms medians quoted elsewhere are pre-fix figures
+from before the phone detector was moved to every fourth tick (2026-11-28);
+they survive only in the P08 SART session, which predates it.
 
 ---
 
@@ -194,8 +199,14 @@ depends on the tick rate: the foreground target is 90 ms (median measured:
 
 `study/training.csv` holds **120 labelled rows, 60 focused and 60
 distracted**. The labels come from thought probes in **one own-work
-session**. A probe asks "were you on task or mind-wandering?", and the
-answer labels the 60 seconds of rows before it.
+session**. A probe offers four answers — `on_task`, `task_related`,
+`mind_wandering` and `external` — and the one chosen labels the 60 seconds
+of rows before it. `on_task` maps to *focused*; `mind_wandering` and
+`external` map to *distracted*; `task_related` ("thinking about the task but
+not doing it") maps to neither and its window is dropped, because forcing
+the ambiguous middle of the attention literature into a two-class label
+would inject noise rather than remove it (`mapProbe` in `web/lib/labels.js`,
+overridable at export with `?task_related=`).
 
 | Window | elapsed (s) | Probe answer | Rows |
 |--------|-------------|--------------|------|
@@ -289,11 +300,26 @@ is **0.130**.
 | `mouse_inactivity` | 151.5 s | +0.99 |
 
 In an own-work session the participant types and clicks in another window,
-which the study tab cannot see. So these "idle" counters never reset; they
-only count up. They separate the classes only because window B happened
+which the study tab cannot see, so these counters climb for as long as the
+participant stays away. Both labelled windows fall inside one long unbroken
+stretch away from the study window, so inside them the counters do nothing
+but rise, and they separate the classes only because window B happened
 *later* than window A. A trained tree would choose one of them as its root
 split, report 100% accuracy, and have learned only that later in the session
 means distracted.
+
+**They are not clocks in general, only inside these two windows.** Measured
+across all 1,313 task rows of the same session, `keyboard_inactivity` resets
+to zero 2 times, `mouse_inactivity` 8 times and `time_on_current_tab` 18
+times — every time the participant comes back to the study window — and
+their correlation with elapsed time over the whole session is only +0.06,
++0.23 and +0.06. The reason to drop them today is that this particular pair
+of windows cannot tell a counter from a clock, not that the features are
+worthless. A reset in `keyboard_inactivity` means the participant typed,
+which is real evidence of working, so with labelled windows spread across a
+session these may turn out to be among the more useful features. Re-check
+the correlation per window once there are more of them rather than
+excluding them permanently.
 
 **Before training on own-work data, drop the tab and input features**
 (`task_tab_active`, `tab_switches_per_min`, `time_on_current_tab`,
