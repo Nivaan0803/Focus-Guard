@@ -28,6 +28,7 @@ import { beep, chime } from "../lib/beep.js";
 import { holdTimerExemption } from "../lib/keepalive.js";
 import { askNotificationPermission, notifyProbe } from "../lib/notify.js";
 import { saveResume, clearResume, loadResume, secondsLeft } from "../lib/resume.js";
+import { claimSession } from "../lib/singletab.js";
 import {
   submit, submitProgress, flush, downloadCSV, featureRowFor, studyRowFor,
   sartRowFor, trialRowsFor, probeRowsFor, probeSummary,
@@ -1280,6 +1281,36 @@ async function main() {
          Please use an up-to-date Chrome, Edge, Firefox, or Safari on a laptop
          or desktop.</p></div>`);
     return;
+  }
+
+  /* One tab only, claimed before anything else happens.
+   *
+   * Before the camera starts, before consent, before a session id exists:
+   * a second tab that got as far as any of those would already have done
+   * the damage this prevents. See lib/singletab.js for what two tabs cost.
+   *
+   * The lock is held for the life of the page and released by the browser
+   * if it closes or crashes, so the retry below always works. */
+  let claim = await claimSession();
+  while (!claim.held) {
+    const again = await new Promise((resolveRetry) => {
+      const $$ = view(`
+        <h1>Already open</h1>
+        <div class="card">
+          <p>FocusGuard is running in another tab or window. Please switch
+             to it and carry on there.</p>
+          <p class="small muted">Only one can run at a time: two would use
+             two cameras on the same machine, which slows both down enough
+             to spoil the recording, and would file your session twice.</p>
+          <p class="small muted">If you have already closed the other one,
+             press the button.</p>
+          <button class="primary" id="retry">I closed it &mdash; let me in</button>
+        </div>
+      `);
+      $$("#retry").addEventListener("click", () => resolveRetry(true));
+    });
+    if (!again) return;
+    claim = await claimSession();
   }
 
   flush();   // retry anything stranded by an earlier session
