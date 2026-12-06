@@ -27,6 +27,7 @@ import { ScoreTracker } from "../lib/score.js";
 import { beep, chime } from "../lib/beep.js";
 import { holdTimerExemption } from "../lib/keepalive.js";
 import { askNotificationPermission, notifyProbe } from "../lib/notify.js";
+import { saveResume, clearResume, loadResume, secondsLeft } from "../lib/resume.js";
 import {
   submit, submitProgress, flush, downloadCSV, featureRowFor, studyRowFor,
   sartRowFor, trialRowsFor, probeRowsFor, probeSummary,
@@ -462,7 +463,7 @@ function taskName() {
  * Previously all of this was fused into one function alongside the arithmetic
  * input handling, which is why swapping the task meant rewriting the timers.
  */
-function task(session, detector, taskModule) {
+function task(session, detector, taskModule, resume = null) {
   return new Promise((resolve) => {
     /* A recording-only session has a camera but must never show a verdict.
      * The banner and meter are the detector telling the participant what it
@@ -509,7 +510,17 @@ function task(session, detector, taskModule) {
     const taskRoot = $("#taskroot"), probeRoot = $("#proberoot");
 
     let started = null, ends = null, lastPoll = null;
-    let timesLeft = 0, secondsAway = 0;
+    /* Restored from a reload, or zero. Every counter that feeds a
+     * per-session measure has to come back, or the second half of a resumed
+     * session reports as if the first half never happened. */
+    let timesLeft = resume ? resume.timesLeft : 0;
+    let secondsAway = resume ? resume.secondsAway : 0;
+    /* How many feature rows the server already holds for this session id.
+     * Row numbering continues from here so the two halves do not collide on
+     * the unique index - and do not overwrite each other either. */
+    const seqBase = resume ? resume.seqBase : 0;
+    /* Task time already served, subtracted from the clock below. */
+    const alreadyDone = resume ? resume.taskElapsed : 0;
     let wasForeground = true;
     /* Breaks. Counted and timed separately from probe pauses, because they
      * mean opposite things: a probe is the study interrupting the
@@ -517,7 +528,8 @@ function task(session, detector, taskModule) {
      * Pooling them would make `probe_seconds` untrue. */
     let onBreak = false;
     let breakStartedAt = null;
-    let breaksTaken = 0, breakSeconds = 0;
+    let breaksTaken = resume ? resume.breaksTaken : 0;
+    let breakSeconds = resume ? resume.breakSeconds : 0;
     let breakTicker = null;
     let endedEarly = false;
     let pollTimer = null, tickTimer = null;
@@ -539,11 +551,11 @@ function task(session, detector, taskModule) {
      * what it says while wall time runs longer. Both figures are reported so
      * the denominator is recoverable in analysis. */
     let schedule = [];
-    let nextProbe = 0;
-    let probeSeconds = 0;
+    let nextProbe = resume ? resume.nextProbe : 0;
+    let probeSeconds = resume ? resume.probeSeconds : 0;
     let probing = false;
     let tickLabel = PROVENANCE.TASK;
-    const probes = [];
+    const probes = resume && Array.isArray(resume.probes) ? [...resume.probes] : [];
 
     /* Post what the session has accumulated so far.
      *
@@ -572,7 +584,7 @@ function task(session, detector, taskModule) {
           kind: "session",
           phase: "progress",
           stage: "running",
-          seq_offset: offset,
+          seq_offset: seqBase + offset,
           participant: session.participant,
           condition: session.condition,
           finished: new Date().toISOString().replace("T", " ").slice(0, 16),
@@ -606,7 +618,11 @@ function task(session, detector, taskModule) {
         });
         // Only move the watermark on a confirmed store, and only forward:
         // a late acknowledgement from an earlier post must not rewind it.
-        if (uploaded && seqNext > sentSeq) sentSeq = seqNext;
+        if (uploaded && seqNext > sentSeq) sentSeq = seqNext - seqBase;
+        // Only after the server has agreed: a resume that claimed rows were
+        // stored when they were not would skip them in the numbering and
+        // leave a hole nothing fills.
+        if (uploaded) saveState();
       } catch {
         /* submitProgress does not throw, but a bad `active.summary()` from a
          * task module could. Losing a progress post is survivable; letting it
@@ -632,6 +648,35 @@ function task(session, detector, taskModule) {
      * already works, so `minutes` keeps meaning minutes of working. */
     /* One tick, named so that begin() and endBreak() start the same one
      * rather than two copies that can drift. */
+    /* Task time: wall time since this run began, less everything that
+     * stopped the clock, plus whatever a previous run of this same session
+     * already served. One definition, used by the probe schedule, by the
+     * resume state and by nothing else. */
+    const taskElapsed = () =>
+      alreadyDone + (started === null ? 0 : now() - started - probeSeconds - breakSeconds);
+
+    /* Written after every acknowledged upload and whenever the clock stops,
+     * so a reload picks up from the last point the server agrees with. */
+    const saveState = () => {
+      if (done || started === null) return;
+      saveResume({
+        id: session.id,
+        participant: session.participant,
+        condition: session.condition,
+        minutes: session.minutes,
+        task: taskName(),
+        workCategory: active.summary().work_category ?? null,
+        taskElapsed: taskElapsed(),
+        probeSeconds, breakSeconds, breaksTaken,
+        secondsAway, timesLeft,
+        nextProbe,
+        probes,
+        seqBase: seqBase + sentSeq,
+        neutralPose: detector ? detector.calibration.neutralPose : null,
+        neutralIris: detector ? detector.calibration.neutralIris : null,
+      });
+    };
+
     const detectorTick = () => {
       // PROVENANCE.TASK, not session.condition. The condition is already on
       // the session row; writing it here left `label` holding no information
@@ -676,6 +721,7 @@ function task(session, detector, taskModule) {
       };
       paint();
       breakTicker = setInterval(paint, 1000);
+      saveState();
     };
 
     const endBreak = () => {
@@ -696,6 +742,7 @@ function task(session, detector, taskModule) {
       taskEl.hidden = false;
 
       if (done) return;
+      saveState();
       active.resume();
       pollTimer = setInterval(poll, POLL_MS);
       if (detector) tickTimer = setInterval(detectorTick, TICK_MS);
@@ -842,6 +889,7 @@ function task(session, detector, taskModule) {
         trials_before: trialsBefore,
       });
       nextProbe += 1;
+      saveState();
 
       probeRoot.hidden = true;
       probeRoot.innerHTML = "";
@@ -877,9 +925,11 @@ function task(session, detector, taskModule) {
       if (left <= 0) return finish();
       clockEl.textContent = `${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, "0")} left`;
 
-      // Schedule times are task time, so the paused total comes back out.
+      // Schedule times are task time, so the paused totals come back out -
+      // and a resumed session counts the time it already served, or every
+      // probe of the first half would fire again in the second.
       if (!probing && nextProbe < schedule.length
-          && (t - started - probeSeconds) >= schedule[nextProbe]) {
+          && taskElapsed() >= schedule[nextProbe]) {
         fireProbe();
       }
     };
@@ -890,7 +940,9 @@ function task(session, detector, taskModule) {
     const begin = () => {
       if (started !== null) return;
       started = now();
-      ends = started + session.minutes * 60;
+      /* Only the time still owed. A resumed session finishes `minutes` of
+       * work in total across both halves, not `minutes` in each. */
+      ends = started + session.minutes * 60 - alreadyDone;
       lastPoll = started;
       if (detector) detector.t0 = started;
 
@@ -941,7 +993,7 @@ function task(session, detector, taskModule) {
             kind: "session",
             phase: "progress",
             stage: "running",
-            seq_offset: sentSeq,
+            seq_offset: seqBase + sentSeq,
             participant: session.participant,
             condition: session.condition,
             finished: new Date().toISOString().replace("T", " ").slice(0, 16),
@@ -970,6 +1022,10 @@ function task(session, detector, taskModule) {
         } catch {
           /* Nothing useful to do while the page is closing. */
         }
+        /* The beacon's rows are not acknowledged, so saveState's own base
+         * does not move - but the clock, the counters and the probes have,
+         * and they are what a resume cannot recompute. */
+        saveState();
       });
 
       /* Not awaited. Negotiation takes a few milliseconds but the task has
@@ -1185,6 +1241,12 @@ async function done(session, result, selfRating) {
   `);
 
   const status = $("#status");
+  /* Before the upload, not after. A failed upload is retried from the
+   * localStorage queue on the next load, and a resume card offering to
+   * carry on with a session that has already been finished and rated would
+   * restart a finished session. */
+  clearResume();
+
   const { uploaded } = await submit(payload);
   status.textContent = uploaded
     ? "Sent to the researcher. You can close this tab."
@@ -1227,8 +1289,54 @@ async function main() {
   // task considers meaningful before it builds its model.
   const taskModule = await TASKS[taskName()]();
 
-  const receipt = await gate(app);
-  const session = await setup(receipt, taskModule);
+  /* A session interrupted by a reload, if there is one.
+   *
+   * Offered before the consent gate, because someone who has already
+   * consented and worked for twenty minutes should not be asked to sign
+   * again to get back to it. The stored session carries its own participant
+   * code, and loadResume refuses one belonging to anybody else. */
+  const linkCode = (new URLSearchParams(location.search).get("participant") || "")
+    .trim().toUpperCase() || null;
+  const pending = loadResume(linkCode);
+  let resume = null;
+
+  if (pending) {
+    const left = Math.round(secondsLeft(pending) / 60);
+    const doneMin = Math.round(pending.taskElapsed / 60);
+    const chose = await new Promise((resolveChoice) => {
+      const $$ = view(`
+        <h1>Carry on where you left off?</h1>
+        <div class="card">
+          <p>There is a session in progress for
+             <span class="mono">${esc(pending.participant)}</span>.
+             About <strong>${esc(doneMin)} minute(s)</strong> are done and
+             <strong>${esc(left)} minute(s)</strong> are left.</p>
+          <p class="small muted">Carrying on keeps everything already
+             recorded and finishes the time you have left. Starting again
+             begins a fresh session; what you did before is kept but counts
+             separately.</p>
+          <div class="row">
+            <button class="primary" id="goon">Carry on</button>
+            <button id="fresh">Start a new session</button>
+          </div>
+        </div>
+      `);
+      $$("#goon").addEventListener("click", () => resolveChoice(true));
+      $$("#fresh").addEventListener("click", () => resolveChoice(false));
+    });
+    if (chose) resume = pending;
+    else clearResume();
+  }
+
+  /* A resumed session skips consent and setup: both were done, and asking
+   * again would record a second consent receipt for one sitting. */
+  const receipt = resume
+    ? { participant: resume.participant }
+    : await gate(app);
+  const session = resume
+    ? { participant: resume.participant, condition: resume.condition,
+        minutes: resume.minutes, id: resume.id }
+    : await setup(receipt, taskModule);
   session.taskType = taskModule.TASK_TYPE;
 
   /* Not awaited. It creates the session row so that a participant who stops
@@ -1271,11 +1379,23 @@ async function main() {
         </div>`);
       return;
     }
-    reportStage(session, "calibrating");
-    await calibrate(detector);
+    /* Restore the baseline rather than measuring a new one.
+     *
+     * Pose and iris are stored relative to the participant's neutral
+     * position, so a fresh calibration after a reload would put the two
+     * halves of one session on different origins - in the same session row,
+     * and not comparable. */
+    if (resume && Array.isArray(resume.neutralPose)) {
+      detector.calibration.neutralPose = resume.neutralPose;
+      detector.calibration.neutralIris = resume.neutralIris;
+      reportStage(session, "running");
+    } else {
+      reportStage(session, "calibrating");
+      await calibrate(detector);
+    }
   }
 
-  const result = await task(session, detector, taskModule);
+  const result = await task(session, detector, taskModule, resume);
   if (detector) detector.stop();
   const selfRating = await rating();
   await done(session, result, selfRating);
