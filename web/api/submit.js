@@ -174,7 +174,8 @@ export default async function handler(req, res) {
         omission_errors, omission_rate, rt_mean_ms, rt_sd_ms, rt_cv,
         probes_shown, probes_answered, mw_rate,
         work_category, completed, last_progress_at, stage, stage_detail,
-        breaks_taken, break_seconds, ended_early
+        breaks_taken, break_seconds, ended_early,
+        suspensions, suspended_seconds, camera_lost
       ) VALUES (
         ${body.id}, ${body.participant}, ${body.condition}, ${body.finished || s.finished},
         ${num(s.minutes)}, ${num(s.attempted)}, ${num(s.correct)},
@@ -191,7 +192,9 @@ export default async function handler(req, res) {
         ${num(probeTotals.probes_shown)}, ${num(probeTotals.probes_answered)}, ${num(probeTotals.mw_rate)},
         ${workCategory}, ${phase === "final"}, NOW(), ${stage}, ${stageDetail},
         ${num(body.breaks_taken) ?? 0}, ${num(body.break_seconds) ?? 0},
-        ${Boolean(body.ended_early)}
+        ${Boolean(body.ended_early)},
+        ${num(body.suspensions) ?? 0}, ${num(body.suspended_seconds) ?? 0},
+        ${Boolean(body.camera_lost)}
       )
       ON CONFLICT (id) DO UPDATE SET
         /* A final post overwrites whatever the progress posts left behind -
@@ -256,6 +259,13 @@ export default async function handler(req, res) {
         breaks_taken  = GREATEST(sessions.breaks_taken, ${num(body.breaks_taken) ?? 0}),
         break_seconds = GREATEST(sessions.break_seconds, ${num(body.break_seconds) ?? 0}),
         ended_early   = sessions.ended_early OR ${Boolean(body.ended_early)},
+        /* Monotonic, like the breaks: a post that arrives out of order
+         * carries an older total and must not subtract from the newer one.
+         * camera_lost latches, because a camera that died and was replaced
+         * still died. */
+        suspensions       = GREATEST(sessions.suspensions, ${num(body.suspensions) ?? 0}),
+        suspended_seconds = GREATEST(sessions.suspended_seconds, ${num(body.suspended_seconds) ?? 0}),
+        camera_lost       = sessions.camera_lost OR ${Boolean(body.camera_lost)},
         last_progress_at = NOW()
       RETURNING id`;
 

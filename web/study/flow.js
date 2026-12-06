@@ -93,6 +93,21 @@ async function reportStage(session, stage, detail = null) {
   }
 }
 const POLL_MS = 250;   // focus_study.py:145
+
+/* A gap between away-polls longer than this means the page was not running.
+ *
+ * The poll is on a 250 ms timer. A hidden tab is throttled to about 1 s,
+ * which is the normal state for an own-work session and must NOT be read as
+ * a suspension. lib/keepalive.js keeps the page out of the once-per-minute
+ * tier, so nothing in ordinary operation produces a gap near this size:
+ * reaching it means the laptop slept, the tab was frozen or discarded, or
+ * the browser stopped scheduling the page entirely.
+ *
+ * The question this threshold answers is not "was the participant asleep",
+ * which the page cannot know, but "was the page running". While it was not,
+ * no frame was taken and no focus was sampled, so the honest record is a
+ * gap - not attention, and not inattention either. */
+const SUSPEND_GAP_S = 30;
 const TICK_MS = 90;    // main.py:496
 
 /* How often a running session posts what it has so far.
@@ -295,6 +310,38 @@ class Detector {
     addEventListener("pointermove", this._onPointer, { passive: true });
     addEventListener("visibilitychange", this._onVisibility);
     this.running = true;
+  }
+
+  /* Is the camera still delivering?
+   *
+   * System sleep commonly ends the track: readyState goes to "ended" and it
+   * never recovers by itself. Nothing noticed before this existed. The
+   * detector carried on ticking and wrote face_visible = 0 for every
+   * remaining row, which the heuristic tree reads as "face not visible ->
+   * distracted" - so a session could spend its second half reporting
+   * confident distraction from a camera that was switched off. */
+  cameraLive() {
+    const track = this.stream && this.stream.getVideoTracks
+      ? this.stream.getVideoTracks()[0]
+      : null;
+    return Boolean(track && track.readyState === "live");
+  }
+
+  /* Reopen the camera without touching anything else.
+   *
+   * The MediaPipe models and, crucially, the calibration baseline are kept:
+   * pose and iris are measured relative to the participant's neutral
+   * position, so re-calibrating here would put the rest of the session on a
+   * different origin from its first half. Returns whether it worked. */
+  async restartCamera() {
+    try { vision.closeCamera(this.stream); } catch { /* already gone */ }
+    try {
+      this.stream = await vision.openCamera(camEl);
+      camEl.classList.remove("hidden");
+      return this.cameraLive();
+    } catch {
+      return false;
+    }
   }
 
   stop() {
@@ -527,6 +574,13 @@ function task(session, detector, taskModule, resume = null) {
      * mean opposite things: a probe is the study interrupting the
      * participant, a break is the participant stepping away on purpose.
      * Pooling them would make `probe_seconds` untrue. */
+    /* Time the page was not running at all, and whether the camera survived
+     * it. Separate from a break, which the participant chose; a suspension
+     * is something that happened to them. */
+    let suspensions = resume ? resume.suspensions : 0;
+    let suspendedSeconds = resume ? resume.suspendedSeconds : 0;
+    let cameraLost = resume ? Boolean(resume.cameraLost) : false;
+    let recovering = false;
     let onBreak = false;
     let breakStartedAt = null;
     let breaksTaken = resume ? resume.breaksTaken : 0;
@@ -594,6 +648,9 @@ function task(session, detector, taskModule, resume = null) {
           work_category: active.summary().work_category ?? null,
           wall_seconds: now() - started,
           probe_seconds: probeSeconds,
+          suspensions: suspensions,
+          suspended_seconds: suspendedSeconds,
+          camera_lost: cameraLost,
           breaks_taken: breaksTaken,
           break_seconds: breakSeconds + (onBreak ? now() - breakStartedAt : 0),
           /* A partial study row. api/submit.js requires `study` to be
@@ -669,6 +726,7 @@ function task(session, detector, taskModule, resume = null) {
         workCategory: active.summary().work_category ?? null,
         taskElapsed: taskElapsed(),
         probeSeconds, breakSeconds, breaksTaken,
+        suspensions, suspendedSeconds, cameraLost,
         secondsAway, timesLeft,
         nextProbe,
         probes,
@@ -676,6 +734,43 @@ function task(session, detector, taskModule, resume = null) {
         neutralPose: detector ? detector.calibration.neutralPose : null,
         neutralIris: detector ? detector.calibration.neutralIris : null,
       });
+    };
+
+    /* Called once after the page starts running again.
+     *
+     * The camera is the thing most likely not to have survived. Sleep ends
+     * the track, and nothing about a dead track is visible in the data
+     * except face_visible going to 0 and staying there - which reads as
+     * sustained distraction, confidently, from a camera that is off. */
+    const afterSuspension = async (gap) => {
+      saveState();
+      if (!detector || recovering) return;
+      if (detector.cameraLive()) return;
+
+      recovering = true;
+      const note = $("#controlnote");
+      const was = note.textContent;
+      note.textContent = "Your camera stopped. Reconnecting…";
+      const back = await detector.restartCamera();
+      recovering = false;
+
+      if (back) {
+        note.textContent = was;
+      } else {
+        /* Say so rather than carry on writing rows that mean nothing. The
+         * session is not abandoned - the computer-side measures and the
+         * probe answers are still worth having - but the participant needs
+         * to know, and so does whoever reads the data. */
+        cameraLost = true;
+        note.className = "small banner warn";
+        note.textContent =
+          "Your camera has stopped and could not be restarted. The rest of "
+          + "this session will record without it. You can carry on, or press "
+          + "“I'm finished” and tell the researcher.";
+      }
+      saveState();
+      console.warn(`[focusguard] page suspended for ${gap.toFixed(0)}s; `
+        + `camera ${back ? "restarted" : "LOST"}`);
     };
 
     const detectorTick = () => {
@@ -809,6 +904,7 @@ function task(session, detector, taskModule, resume = null) {
         probes,
         timesLeft, secondsAway,
         breaksTaken, breakSeconds, endedEarly,
+        suspensions, suspendedSeconds, cameraLost,
         // Wall time exceeds minutes*60 once probes pause the clock, so both
         // are stored: seconds_away was measured over wallSeconds, not over
         // the nominal session length.
@@ -914,9 +1010,28 @@ function task(session, detector, taskModule, resume = null) {
     // focus_study.py:130-137
     const poll = () => {
       const t = now();
+      const gap = t - lastPoll;
+
+      /* The page was not running for this stretch, so nothing about it was
+       * observed. Charging it to seconds_away would claim a measurement
+       * that was never taken, and on a platform where performance.now()
+       * runs through system sleep it would hand a twenty-minute nap to the
+       * same column as glancing at a phone. The clock is pushed out
+       * instead, exactly as for a break: the participant cannot owe working
+       * time for a period in which the study was not watching. */
+      if (gap > SUSPEND_GAP_S) {
+        suspensions += 1;
+        suspendedSeconds += gap;
+        ends += gap;
+        lastPoll = t;
+        wasForeground = document.hasFocus() && !document.hidden;
+        afterSuspension(gap);
+        return;
+      }
+
       const foreground = document.hasFocus() && !document.hidden;
       if (!foreground) {
-        secondsAway += t - lastPoll;
+        secondsAway += gap;
         if (wasForeground) timesLeft += 1;
       }
       wasForeground = foreground;
@@ -1003,6 +1118,9 @@ function task(session, detector, taskModule, resume = null) {
             work_category: active.summary().work_category ?? null,
             wall_seconds: now() - started,
             probe_seconds: probeSeconds,
+            suspensions: suspensions,
+            suspended_seconds: suspendedSeconds,
+            camera_lost: cameraLost,
             breaks_taken: breaksTaken,
             break_seconds: breakSeconds + (onBreak ? now() - breakStartedAt : 0),
             study: studyRowFor({
@@ -1150,6 +1268,12 @@ async function done(session, result, selfRating) {
     breaks_taken: result.breaksTaken ?? 0,
     break_seconds: result.breakSeconds ?? 0,
     ended_early: Boolean(result.endedEarly),
+    /* Time the page was not running, and whether the camera came back.
+     * Neither is the participant's doing, and neither belongs in
+     * seconds_away. */
+    suspensions: result.suspensions ?? 0,
+    suspended_seconds: result.suspendedSeconds ?? 0,
+    camera_lost: Boolean(result.cameraLost),
     // Wall time runs longer than minutes*60 once probes pause the clock, so
     // the denominator for seconds_away stays recoverable.
     wall_seconds: result.wallSeconds,
