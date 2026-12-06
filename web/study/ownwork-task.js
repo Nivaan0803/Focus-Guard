@@ -73,6 +73,12 @@ export function createTask({ root, participant, condition, minutes, onBegin }) {
         <p class="small">Every few minutes it will chime, show a desktop
            notification and ask one short question about where your attention
            just was. That chime is a question, never a warning.</p>
+        <p class="small"><strong>Need to step away?</strong> Press
+           <em>Take a break</em>. The camera and the clock both stop, nothing
+           is recorded while you are gone, and the time is not counted
+           against you. Use it for anything &mdash; the restroom, a drink,
+           someone at the door. You can also press <em>I'm finished</em> at
+           any point if you are done early; the session still counts.</p>
         <p class="small"><strong>Please answer it as soon as you notice it.</strong>
            It asks where your attention was <em>just before</em> the question
            appeared, so an answer given several minutes later describes a

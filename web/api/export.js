@@ -56,7 +56,8 @@ const OWNWORK_COLUMNS = [
   /* completed distinguishes a session that ran to the end from one the
    * participant abandoned. They are not the same thing and pooling them
    * biases every per-session measure toward whatever makes people quit. */
-  "completed", "stage", "stage_detail",
+  "completed", "stage", "stage_detail", "ended_early",
+  "breaks_taken", "break_seconds",
   "finished", "participant", "condition", "minutes", "work_category",
   "probes_shown", "probes_answered", "mw_rate",
   "seconds_away", "times_left", "self_rating", "wall_seconds", "probe_seconds",
@@ -66,7 +67,8 @@ const SART_COLUMNS = [
   /* completed distinguishes a session that ran to the end from one the
    * participant abandoned. They are not the same thing and pooling them
    * biases every per-session measure toward whatever makes people quit. */
-  "completed", "stage", "stage_detail",
+  "completed", "stage", "stage_detail", "ended_early",
+  "breaks_taken", "break_seconds",
   "finished", "participant", "condition", "minutes",
   "sart_trials", "sart_targets", "sart_go_trials", "sart_dropped_trials",
   "sart_accuracy", "commission_errors", "commission_rate",
@@ -176,6 +178,9 @@ export default async function handler(req, res) {
         completed: r.completed === false ? "0" : "1",
         stage: r.stage ?? "",
         stage_detail: r.stage_detail ?? "",
+        ended_early: r.ended_early ? "1" : "0",
+        breaks_taken: r.breaks_taken ?? 0,
+        break_seconds: fixed(r.break_seconds, 1),
         finished: r.finished,
         participant: r.participant,
         condition: r.condition,
@@ -215,6 +220,9 @@ export default async function handler(req, res) {
         completed: r.completed === false ? "0" : "1",
         stage: r.stage ?? "",
         stage_detail: r.stage_detail ?? "",
+        ended_early: r.ended_early ? "1" : "0",
+        breaks_taken: r.breaks_taken ?? 0,
+        break_seconds: fixed(r.break_seconds, 1),
         finished: r.finished,
         participant: r.participant,
         condition: r.condition,

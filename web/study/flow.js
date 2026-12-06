@@ -479,6 +479,28 @@ function task(session, detector, taskModule) {
           <span id="meter"></span>
         </div>
         <p id="clock"></p>
+        <div class="row" id="controls" style="justify-content:center;margin-top:18px">
+          <button id="pause">Take a break</button>
+          <button id="endnow">I'm finished</button>
+        </div>
+        <p class="small muted" id="controlnote" style="text-align:center">
+          A break stops the recording completely and does not count against you.
+        </p>
+      </div>
+      <div id="breakcard" class="card" hidden style="text-align:center">
+        <h2>On a break</h2>
+        <p>The camera and the clock are both stopped. Nothing is being
+           recorded, and this time is not counted as distraction.</p>
+        <p class="small muted" id="breakclock"></p>
+        <button class="primary" id="resume">I'm back</button>
+      </div>
+      <div id="endcard" class="card" hidden style="text-align:center">
+        <h2>Finish now?</h2>
+        <p id="endnote"></p>
+        <div class="row" style="justify-content:center">
+          <button class="primary" id="endyes">Yes, finish</button>
+          <button id="endno">Keep working</button>
+        </div>
       </div>
     `);
 
@@ -489,6 +511,15 @@ function task(session, detector, taskModule) {
     let started = null, ends = null, lastPoll = null;
     let timesLeft = 0, secondsAway = 0;
     let wasForeground = true;
+    /* Breaks. Counted and timed separately from probe pauses, because they
+     * mean opposite things: a probe is the study interrupting the
+     * participant, a break is the participant stepping away on purpose.
+     * Pooling them would make `probe_seconds` untrue. */
+    let onBreak = false;
+    let breakStartedAt = null;
+    let breaksTaken = 0, breakSeconds = 0;
+    let breakTicker = null;
+    let endedEarly = false;
     let pollTimer = null, tickTimer = null;
     let active = null;
     let done = false;
@@ -550,6 +581,8 @@ function task(session, detector, taskModule) {
           work_category: active.summary().work_category ?? null,
           wall_seconds: now() - started,
           probe_seconds: probeSeconds,
+          breaks_taken: breaksTaken,
+          break_seconds: breakSeconds + (onBreak ? now() - breakStartedAt : 0),
           /* A partial study row. api/submit.js requires `study` to be
            * present, and the columns it cannot know yet - the self-rating
            * above all - go up as empty and are filled in by the final post.
@@ -583,13 +616,139 @@ function task(session, detector, taskModule) {
       }
     };
 
+    /* ---- breaks and finishing early ------------------------------------
+     *
+     * A break stops EVERYTHING: the task, the clock, the away-poll and the
+     * detector tick. No feature rows are written while it lasts.
+     *
+     * Labelling the rows `break` and keeping the camera running would have
+     * been less code and worse. The participant has been told the camera
+     * only records while the page is on screen, and "we kept filming your
+     * empty chair but promise not to use it" is not the same promise. A gap
+     * in the series is also the honest shape of what happened: nothing was
+     * observed, rather than something that must be remembered to exclude.
+     *
+     * The clock is pushed out by exactly the break, the way a probe pause
+     * already works, so `minutes` keeps meaning minutes of working. */
+    /* One tick, named so that begin() and endBreak() start the same one
+     * rather than two copies that can drift. */
+    const detectorTick = () => {
+      // PROVENANCE.TASK, not session.condition. The condition is already on
+      // the session row; writing it here left `label` holding no information
+      // and would have had train_model.py learn to predict which arm a
+      // session was. See lib/labels.js.
+      //
+      // tickLabel switches to PROBE while a card is up: the detector keeps
+      // running (stopping it would punch a gap into a continuous series that
+      // looks like a dropout) but those rows must never be labelled by the
+      // probe that was being answered during them. A BREAK is different and
+      // does stop the detector - see startBreak.
+      const snap = detector.tick(tickLabel);
+      if (!snap) return;
+      bannerEl.className = `banner ${snap.banner}`;
+      bannerEl.textContent = snap.reason && snap.banner !== "good"
+        ? snap.reason
+        : "Focused";
+      meterEl.style.width = `${(snap.score * 100).toFixed(0)}%`;
+      meterEl.style.background = detector.score.meterColor;
+    };
+
+    const taskEl = $("#task"), breakCard = $("#breakcard"), endCard = $("#endcard");
+    const pauseBtn = $("#pause"), endBtn = $("#endnow");
+
+    const startBreak = () => {
+      if (done || onBreak || probing) return;
+      onBreak = true;
+      breaksTaken += 1;
+      breakStartedAt = now();
+
+      clearInterval(pollTimer); pollTimer = null;
+      clearInterval(tickTimer); tickTimer = null;
+      active.suspend();
+
+      taskEl.hidden = true;
+      breakCard.hidden = false;
+      const breakClock = $("#breakclock");
+      const paint = () => {
+        const s = Math.floor(now() - breakStartedAt);
+        breakClock.textContent =
+          `Away ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+      };
+      paint();
+      breakTicker = setInterval(paint, 1000);
+    };
+
+    const endBreak = () => {
+      if (!onBreak) return;
+      const took = now() - breakStartedAt;
+      breakSeconds += took;
+      /* Everything that measures elapsed time moves forward by the break, so
+       * the participant is charged nothing for it: the finish time, the
+       * away-poll's baseline, and the probe schedule's own origin, which is
+       * task time and therefore reads through probeSeconds + breakSeconds. */
+      ends += took;
+      lastPoll = now();
+      breakStartedAt = null;
+      onBreak = false;
+
+      clearInterval(breakTicker); breakTicker = null;
+      breakCard.hidden = true;
+      taskEl.hidden = false;
+
+      if (done) return;
+      active.resume();
+      pollTimer = setInterval(poll, POLL_MS);
+      if (detector) tickTimer = setInterval(detectorTick, TICK_MS);
+    };
+
+    pauseBtn.addEventListener("click", startBreak);
+    $("#resume").addEventListener("click", endBreak);
+
+    /* Finishing early is confirmed in the page rather than with confirm(),
+     * which blocks the whole tab - including the detector tick and the
+     * away-poll - for as long as the dialog is up. */
+    endBtn.addEventListener("click", () => {
+      if (done || onBreak || probing) return;
+      const left = Math.max(0, Math.round((ends - now()) / 60));
+      $("#endnote").textContent = left > 0
+        ? `There are about ${left} minute(s) left. Finishing now is completely `
+          + "fine - you will still be asked how focused you felt, and "
+          + "everything recorded so far is kept."
+        : "You will be asked how focused you felt, and then you are done.";
+      taskEl.hidden = true;
+      endCard.hidden = false;
+    });
+    $("#endno").addEventListener("click", () => {
+      endCard.hidden = true;
+      taskEl.hidden = false;
+    });
+    $("#endyes").addEventListener("click", () => {
+      endedEarly = true;
+      endCard.hidden = true;
+      taskEl.hidden = false;
+      finish();
+    });
+
     const finish = () => {
       if (done) return;
       done = true;
       clearInterval(pollTimer);
       clearInterval(tickTimer);
       clearInterval(progressTimer);
+      clearInterval(breakTicker);
       progressTimer = null;
+      breakTicker = null;
+      /* A session that ends while a break is open - the clock cannot run
+       * out there, but a pagehide can - still owes that break its seconds. */
+      if (onBreak && breakStartedAt !== null) {
+        breakSeconds += now() - breakStartedAt;
+        onBreak = false;
+        breakStartedAt = null;
+      }
+      breakCard.hidden = true;
+      endCard.hidden = true;
+      $("#controls").hidden = true;
+      $("#controlnote").hidden = true;
       if (keepalive) { keepalive.release(); keepalive = null; }
       active.stop();
       clockEl.textContent = "";
@@ -601,6 +760,7 @@ function task(session, detector, taskModule) {
         trials: active.trials,
         probes,
         timesLeft, secondsAway,
+        breaksTaken, breakSeconds, endedEarly,
         // Wall time exceeds minutes*60 once probes pause the clock, so both
         // are stored: seconds_away was measured over wallSeconds, not over
         // the nominal session length.
@@ -790,6 +950,8 @@ function task(session, detector, taskModule) {
             work_category: active.summary().work_category ?? null,
             wall_seconds: now() - started,
             probe_seconds: probeSeconds,
+            breaks_taken: breaksTaken,
+            break_seconds: breakSeconds + (onBreak ? now() - breakStartedAt : 0),
             study: studyRowFor({
               finished: new Date().toISOString().replace("T", " ").slice(0, 16),
               participant: session.participant,
@@ -827,27 +989,7 @@ function task(session, detector, taskModule) {
         }
       });
 
-      if (detector) {
-        tickTimer = setInterval(() => {
-          // PROVENANCE.TASK, not session.condition. The condition is already
-          // on the session row; writing it here left `label` holding no
-          // information and would have had train_model.py learn to predict
-          // which arm a session was. See lib/labels.js.
-          //
-          // tickLabel switches to PROBE while a card is up: the detector keeps
-          // running (stopping it would punch a gap into a continuous series
-          // that looks like a dropout) but those rows must never be labelled
-          // by the probe that was being answered during them.
-          const snap = detector.tick(tickLabel);
-          if (!snap) return;
-          bannerEl.className = `banner ${snap.banner}`;
-          bannerEl.textContent = snap.reason && snap.banner !== "good"
-            ? snap.reason
-            : "Focused";
-          meterEl.style.width = `${(snap.score * 100).toFixed(0)}%`;
-          meterEl.style.background = detector.score.meterColor;
-        }, TICK_MS);
-      }
+      if (detector) tickTimer = setInterval(detectorTick, TICK_MS);
     };
 
     // The module is already loaded by main(), so the task is built straight
@@ -946,6 +1088,11 @@ async function done(session, result, selfRating) {
      * session has no performance measures at all, which makes the probes its
      * ONLY ground truth, so that was the worst possible place to lose them. */
     probe_summary: probeSummary(result.probes),
+    /* A break is the participant stepping away on purpose; it is not time
+     * off task and must never be averaged in with seconds_away. */
+    breaks_taken: result.breaksTaken ?? 0,
+    break_seconds: result.breakSeconds ?? 0,
+    ended_early: Boolean(result.endedEarly),
     // Wall time runs longer than minutes*60 once probes pause the clock, so
     // the denominator for seconds_away stays recoverable.
     wall_seconds: result.wallSeconds,
@@ -993,25 +1140,17 @@ async function done(session, result, selfRating) {
 
   const consentReturn = `
     <div class="card">
-      <h3>Please send your signed consent form</h3>
-      <p class="small">When you signed, a copy
-         ${pdfName ? `named <span class="mono">${esc(pdfName)}</span>` : ""}
-         was downloaded to this device. It was <strong>not</strong> uploaded with
-         your results, and the study records need that original signed form.</p>
-      <p class="small">Please email it to
-         ${mailto
+      <p class="small">Please email your signed consent form
+         ${pdfName ? `(<span class="mono">${esc(pdfName)}</span>, in Downloads)` : "(in Downloads)"}
+         to ${mailto
            ? `<a href="${esc(mailto)}">${esc(contact)}</a>`
            : "the researcher"}.</p>
-      <p class="small muted">Look in your Downloads folder if you cannot find it.</p>
     </div>`;
 
   // "N correct out of M" is meaningless for a vigilance task, where the whole
   // point is that almost every trial is a correct press.
   const summaryLine = isSart
-    ? `<p><strong>${esc(result.sart_trials ?? 0)}</strong> trials completed.</p>
-       <p class="muted small">You correctly held back on
-          ${esc((result.sart_targets ?? 0) - (result.commission_errors ?? 0))}
-          of ${esc(result.sart_targets ?? 0)} target digits.</p>`
+    ? `<p><strong>${esc(result.sart_trials ?? 0)}</strong> trials completed.</p>`
     : result.task_type === "dataentry"
       ? `<p><strong>${esc(result.attempted)}</strong> orders filed.</p>`
       // The own-work session has no score at all, and inventing one would be
@@ -1019,9 +1158,7 @@ async function done(session, result, selfRating) {
       // material in their own application, and the last thing this screen
       // should do is imply they were being marked on it.
       : result.task_type === "ownwork"
-        ? `<p><strong>${esc(session.minutes)} minutes</strong> of your own work.</p>
-           <p class="muted small">However that hour went for you, it is useful
-              to this study. Nothing here was scored.</p>`
+        ? `<p><strong>${esc(session.minutes)} minutes</strong> of your own work. Nothing was scored.</p>`
         : `<p><strong>${esc(result.correct)}</strong> correct out of
             <strong>${esc(result.attempted)}</strong>.</p>`;
 
@@ -1029,16 +1166,11 @@ async function done(session, result, selfRating) {
     <h1>Thank you</h1>
     <div class="card">
       ${summaryLine}
-      <p class="muted small">You left the task window ${esc(result.timesLeft)} time(s),
-         for ${esc(result.secondsAway.toFixed(1))} seconds in total.</p>
       <p id="status" class="muted">Sending&hellip;</p>
     </div>
     ${consentReturn}
-    <div class="card">
-      <h3>Keep a copy</h3>
-      <p class="small muted">If anything went wrong with the upload, download these
-         and send them to the researcher. Each one is a separate file because
-         they feed different analysis scripts.</p>
+    <details class="card">
+      <summary class="small muted">Upload problem? Download your files</summary>
       <div class="row">
         <button id="dlstudy">Download session CSV</button>
         ${isSart ? `<button id="dlsart">Download SART summary CSV</button>` : ""}
@@ -1046,7 +1178,7 @@ async function done(session, result, selfRating) {
         <button id="dltrials" ${trialRows.length ? "" : "disabled"}>Download trials CSV</button>
         <button id="dlprobes" ${probeRows.length ? "" : "disabled"}>Download probes CSV</button>
       </div>
-    </div>
+    </details>
     <div class="card">
       <button class="primary" id="again">Start the other session</button>
     </div>
@@ -1056,9 +1188,10 @@ async function done(session, result, selfRating) {
   const { uploaded } = await submit(payload);
   status.textContent = uploaded
     ? "Sent to the researcher. You can close this tab."
-    : "Could not reach the server, so this session is saved on this device and will "
-      + "be sent automatically next time it opens. Please also download the files below.";
+    : "Could not send - saved on this device and will retry next time. "
+      + "Please also download your files below.";
   status.className = uploaded ? "muted" : "banner warn";
+  if (!uploaded) $("details").open = true;
 
   const stem = `${session.participant}_${session.condition}`;
   $("#dlstudy").addEventListener("click", () => downloadCSV(

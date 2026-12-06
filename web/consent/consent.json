@@ -1,5 +1,5 @@
 {
-  "version": "isef-v6-2026-11-29",
+  "version": "isef-v7-2026-12-05",
   "title": "Consent to take part in this study",
   "pdf": "consent/isef-informed-consent-v2.pdf",
   "pdfPresent": false,
@@ -17,6 +17,7 @@
     "Please do not try to look focused. If you get bored, drift off, check your phone, open something unrelated, or stop working for a while, that is completely fine. It is not a failure and nobody is judged on it - it is the whole reason the session exists. An hour of someone working the way they really work is worth far more to this research than an hour of someone performing, and a session where you forced yourself to concentrate the entire time would tell us nothing.",
     "Every few minutes a soft chime sounds, a notification appears from your desktop, and the page asks one short question: where your attention was just before. Four options, and there is no right answer. Honest answers are far more useful than flattering ones. The chime is a question, never a warning. Your browser will ask permission to show notifications; this is how the question reaches you while you are working in another window, and the notification shows only a generic prompt - never your code or anything about your work. You can refuse it and the session still runs. Please answer the question as soon as you notice it: it asks about the moment just before it appeared, so an answer given several minutes later describes a different moment and cannot be used.",
     "You will be asked to keep the study window open and visible beside your work rather than behind it, because the camera only sees you while the page is on screen.",
+    "You can take a break whenever you need one. A button on the page stops the camera and the clock together: nothing is recorded while you are away, the time is not counted against you, and you do not have to say why. There is also a button to finish early, and the session still counts if you use it. Stepping away is not a failure and nothing about this study requires you to sit still for its whole length.",
     "Time required: about an hour, plus a few minutes to set up. Some participants also do one or two shorter comparison blocks using a simple order-entry exercise we provide; those are about fifteen minutes each and are arranged separately. You can stop or take a break at any point.",
     "In some blocks FocusGuard watches through the webcam and may show a banner or play a short sound when it thinks you have been distracted. In others the camera records without ever interrupting you, and in some it is not used at all.",
     "Possible risks: eye strain from working at a computer, boredom or frustration, and privacy concerns from using a webcam. Because you choose your own work, please pick something you are comfortable doing with a webcam switched on. You can take breaks or stop at any time.",

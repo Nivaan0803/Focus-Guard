@@ -173,7 +173,8 @@ export default async function handler(req, res) {
         sart_accuracy, commission_errors, commission_rate,
         omission_errors, omission_rate, rt_mean_ms, rt_sd_ms, rt_cv,
         probes_shown, probes_answered, mw_rate,
-        work_category, completed, last_progress_at, stage, stage_detail
+        work_category, completed, last_progress_at, stage, stage_detail,
+        breaks_taken, break_seconds, ended_early
       ) VALUES (
         ${body.id}, ${body.participant}, ${body.condition}, ${body.finished || s.finished},
         ${num(s.minutes)}, ${num(s.attempted)}, ${num(s.correct)},
@@ -188,7 +189,9 @@ export default async function handler(req, res) {
         ${num(a.omission_errors)}, ${num(a.omission_rate)},
         ${num(a.rt_mean_ms)}, ${num(a.rt_sd_ms)}, ${num(a.rt_cv)},
         ${num(probeTotals.probes_shown)}, ${num(probeTotals.probes_answered)}, ${num(probeTotals.mw_rate)},
-        ${workCategory}, ${phase === "final"}, NOW(), ${stage}, ${stageDetail}
+        ${workCategory}, ${phase === "final"}, NOW(), ${stage}, ${stageDetail},
+        ${num(body.breaks_taken) ?? 0}, ${num(body.break_seconds) ?? 0},
+        ${Boolean(body.ended_early)}
       )
       ON CONFLICT (id) DO UPDATE SET
         /* A final post overwrites whatever the progress posts left behind -
@@ -247,6 +250,12 @@ export default async function handler(req, res) {
               WHEN 'done' THEN 5 ELSE 0 END, 0)
           THEN ${stage} ELSE sessions.stage END,
         stage_detail = COALESCE(${stageDetail}, sessions.stage_detail),
+        /* Monotonic, like the stage. A progress post carries the breaks
+         * taken so far, so a later one always knows at least as many; a
+         * stale post arriving out of order must not subtract one. */
+        breaks_taken  = GREATEST(sessions.breaks_taken, ${num(body.breaks_taken) ?? 0}),
+        break_seconds = GREATEST(sessions.break_seconds, ${num(body.break_seconds) ?? 0}),
+        ended_early   = sessions.ended_early OR ${Boolean(body.ended_early)},
         last_progress_at = NOW()
       RETURNING id`;
 
