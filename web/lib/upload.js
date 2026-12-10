@@ -113,6 +113,11 @@ export const STUDY_COLUMNS = [
 ];
 
 // session_logger.py:18 - ("elapsed", *FEATURE_NAMES, "label")
+/* Carried on each feature row to the server, but NOT in FEATURE_COLUMNS:
+ * the CSVs stay byte-compatible with session_logger.py:18. See the note
+ * where it is set in study/flow.js. */
+export const FEATURE_EXTRA = ["phone_score"];
+
 export const FEATURE_COLUMNS = [
   "elapsed", "task_tab_active", "tab_switches_per_min", "time_on_current_tab",
   "keyboard_inactivity", "mouse_inactivity", "calibrated", "face_visible",

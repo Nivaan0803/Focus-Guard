@@ -1,0 +1,47 @@
+-- Phone detection: keep the confidence, not just the verdict. Additive,
+-- idempotent.
+--
+-- WHY
+-- ---
+-- `phone_present` was written as 1 whenever the EfficientDet detector
+-- returned any box at all, at a score threshold of 0.20. Three things
+-- followed from that, and the collected data shows all three.
+--
+-- 1. The confidence was thrown away. A 0.21 blob and a 0.95 unmistakable
+--    phone were recorded identically, and the 0.20 threshold was baked into
+--    the stored data forever rather than left as something analysis could
+--    choose. Every other research parameter in this study - the labelling
+--    window, the probe staleness cutoff - is applied at export time for
+--    exactly this reason.
+--
+-- 2. Sub-second flickers counted as phone use. The detector runs about
+--    every 0.36 s, so one positive sample paints roughly 0.3 s of rows.
+--    Of the ten detections recorded across two own-work sessions, six
+--    lasted 0.26-0.63 s: one or two samples. A phone in frame for a quarter
+--    of a second is not somebody checking their phone, it is a dark
+--    rectangle catching a low threshold.
+--
+-- 3. The heuristic tree treats a phone as its strongest evidence - rule 1,
+--    confidence 0.90, higher than any other - on the least validated signal
+--    in the system.
+--
+-- Storing the score makes the first fixable and the other two re-derivable:
+-- any threshold or debounce can be reapplied to data already collected,
+-- instead of needing another round of sessions.
+
+-- The top detection's confidence for this frame, 0 if nothing was detected
+-- above the detector's own floor, NULL for rows recorded before this
+-- existed or when the detector was not running.
+--
+-- NULL and 0 are different on purpose. 0 means the detector looked and
+-- found nothing; NULL means no verdict was available for that row, which
+-- is also what every row already stored should say about itself.
+ALTER TABLE feature_rows ADD COLUMN IF NOT EXISTS phone_score NUMERIC;
+
+-- False when the phone model failed to load or threw on every frame.
+--
+-- Before this, a phone detector that never worked produced phone_present =
+-- 0 for an entire session, which is indistinguishable from a participant
+-- who never touched their phone. The same silent-failure shape as the
+-- camera track that ends on sleep: the data looks clean and says nothing.
+ALTER TABLE sessions ADD COLUMN IF NOT EXISTS phone_detector_ok BOOLEAN NOT NULL DEFAULT TRUE;

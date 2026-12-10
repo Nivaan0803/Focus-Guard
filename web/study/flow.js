@@ -281,7 +281,16 @@ class Detector {
     this.running = false;
     this.t0 = 0;
     this.tickCount = 0;
-    this.lastPhone = 0;   // held between phone-detector runs, see PHONE_EVERY
+    /* Phone detection state. `lastPhone` is the debounced verdict carried
+     * between detector runs (see PHONE_EVERY); `lastPhoneScore` is the raw
+     * confidence of the most recent run, which is what gets recorded so any
+     * threshold can be reapplied later. */
+    this.lastPhone = 0;
+    this.lastPhoneScore = null;
+    this.phoneDetectorOk = true;
+    this.phoneAgreeing = 0;      // consecutive samples disagreeing with lastPhone
+    this.phoneRuns = 0;
+    this.phoneFailures = 0;
 
     // Browser substitutes for the desktop's OS-level signals. Named here so
     // the honesty table on the showcase page and this code cannot drift.
@@ -301,11 +310,24 @@ class Detector {
   async start() {
     this.stream = await vision.openCamera(camEl);
     camEl.classList.remove("hidden");
-    [this.face, this.phone, this.model] = await Promise.all([
+    /* The phone detector is settled separately so that it failing cannot
+     * take the session with it. In one Promise.all a phone model that would
+     * not load rejected the whole thing, main() showed "Camera problem" and
+     * returned, and a participant lost their session over one signal of
+     * twelve - with a message about a camera that was working fine. */
+    const [face, phone, model] = await Promise.all([
       vision.createFaceLandmarker(),
-      vision.createPhoneDetector(),
+      vision.createPhoneDetector().catch(() => null),
       loadModel(undefined, { signals: this.signals }),
     ]);
+    this.face = face;
+    this.phone = phone;
+    this.model = model;
+    if (!this.phone) {
+      this.phoneDetectorOk = false;
+      console.warn("[focusguard] phone detector unavailable; "
+        + "this session records no phone signal.");
+    }
     addEventListener("keydown", this._onKey, { passive: true });
     addEventListener("pointermove", this._onPointer, { passive: true });
     addEventListener("visibilitychange", this._onVisibility);
@@ -371,11 +393,46 @@ class Detector {
         if (m && m.length) matrix = m[0].data;
       }
     } catch { /* a dropped frame must not kill the session */ }
-    if (this.tickCount % PHONE_EVERY === 0) {
+    if (this.phone && this.tickCount % PHONE_EVERY === 0) {
+      this.phoneRuns += 1;
       try {
         const pr = this.phone.detectForVideo(workCanvas, stamp);
-        this.lastPhone = pr && pr.detections && pr.detections.length ? 1 : 0;
-      } catch { /* ditto */ }
+        /* Keep the score, not just that a box came back. The detector's own
+         * floor is 0.20, so "a detection exists" was answering a much
+         * weaker question than "is there a phone here" - and threw away the
+         * only number that could tell the two apart. */
+        const top = pr && pr.detections && pr.detections.length
+          ? pr.detections[0]
+          : null;
+        const score = top && top.categories && top.categories.length
+          ? Number(top.categories[0].score)
+          : 0;
+        this.lastPhoneScore = Number.isFinite(score) ? score : 0;
+
+        /* Debounce. A single sample over the threshold is not a phone
+         * pickup: six of the ten detections in the data so far lasted one
+         * or two samples, about a third of a second each. A verdict only
+         * changes once enough consecutive samples agree. */
+        const wants = this.lastPhoneScore >= vision.PHONE_PRESENT_THRESHOLD ? 1 : 0;
+        if (wants === this.lastPhone) {
+          this.phoneAgreeing = 0;
+        } else {
+          this.phoneAgreeing += 1;
+          const needed = wants === 1
+            ? vision.PHONE_RISE_SAMPLES
+            : vision.PHONE_FALL_SAMPLES;
+          if (this.phoneAgreeing >= needed) {
+            this.lastPhone = wants;
+            this.phoneAgreeing = 0;
+          }
+        }
+      } catch {
+        /* A detector that throws on every frame used to leave lastPhone at
+         * 0 forever, which reads exactly like a participant who never
+         * touched their phone. Counted so the session can say so. */
+        this.phoneFailures += 1;
+        this.lastPhoneScore = null;
+      }
     }
     const phonePresent = this.lastPhone;
 
@@ -404,6 +461,11 @@ class Detector {
       mouse_inactivity: t - this.lastPointer,
       ...cam,
       phone_present: phonePresent,
+      /* Not part of FEATURE_COLUMNS: the training CSV stays byte-compatible
+       * with session_logger.py:18. It rides along on the feature row so the
+       * threshold and the debounce above can be re-derived from data
+       * already collected rather than from another round of sessions. */
+      phone_score: this.lastPhoneScore,
     };
 
     const [state, , reason] = this.model.predict(features);
@@ -916,6 +978,10 @@ function task(session, detector, taskModule, resume = null) {
         // by the progress posts are not sent a second time.
         seqSent: sentSeq,
         alerts: detector ? detector.score.alerts : 0,
+        phoneDetectorOk: detector
+          ? Boolean(detector.phoneDetectorOk)
+            && !(detector.phoneRuns > 10 && detector.phoneFailures === detector.phoneRuns)
+          : true,
         modelName: detector ? describeModel(detector.model) : "",
       });
     };
@@ -1274,6 +1340,8 @@ async function done(session, result, selfRating) {
     suspensions: result.suspensions ?? 0,
     suspended_seconds: result.suspendedSeconds ?? 0,
     camera_lost: Boolean(result.cameraLost),
+    /* False means this session's phone column is silence, not absence. */
+    phone_detector_ok: result.phoneDetectorOk !== false,
     // Wall time runs longer than minutes*60 once probes pause the clock, so
     // the denominator for seconds_away stays recoverable.
     wall_seconds: result.wallSeconds,

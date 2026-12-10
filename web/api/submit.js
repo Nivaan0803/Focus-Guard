@@ -175,7 +175,7 @@ export default async function handler(req, res) {
         probes_shown, probes_answered, mw_rate,
         work_category, completed, last_progress_at, stage, stage_detail,
         breaks_taken, break_seconds, ended_early,
-        suspensions, suspended_seconds, camera_lost
+        suspensions, suspended_seconds, camera_lost, phone_detector_ok
       ) VALUES (
         ${body.id}, ${body.participant}, ${body.condition}, ${body.finished || s.finished},
         ${num(s.minutes)}, ${num(s.attempted)}, ${num(s.correct)},
@@ -194,7 +194,7 @@ export default async function handler(req, res) {
         ${num(body.breaks_taken) ?? 0}, ${num(body.break_seconds) ?? 0},
         ${Boolean(body.ended_early)},
         ${num(body.suspensions) ?? 0}, ${num(body.suspended_seconds) ?? 0},
-        ${Boolean(body.camera_lost)}
+        ${Boolean(body.camera_lost)}, ${body.phone_detector_ok !== false}
       )
       ON CONFLICT (id) DO UPDATE SET
         /* A final post overwrites whatever the progress posts left behind -
@@ -266,6 +266,9 @@ export default async function handler(req, res) {
         suspensions       = GREATEST(sessions.suspensions, ${num(body.suspensions) ?? 0}),
         suspended_seconds = GREATEST(sessions.suspended_seconds, ${num(body.suspended_seconds) ?? 0}),
         camera_lost       = sessions.camera_lost OR ${Boolean(body.camera_lost)},
+        /* Latches false: a detector that failed at any point during the
+         * session leaves a phone column that cannot be trusted whole. */
+        phone_detector_ok = sessions.phone_detector_ok AND ${body.phone_detector_ok !== false},
         last_progress_at = NOW()
       RETURNING id`;
 
@@ -284,7 +287,7 @@ export default async function handler(req, res) {
           session_id, seq, elapsed, task_tab_active, tab_switches_per_min,
           time_on_current_tab, keyboard_inactivity, mouse_inactivity,
           calibrated, face_visible, head_pitch, head_yaw, iris_delta,
-          eye_openness, phone_present, label
+          eye_openness, phone_present, phone_score, label
         ) VALUES (
           ${body.id}, ${seqOffset + i + j},
           ${num(r.elapsed)}, ${num(r.task_tab_active)},
@@ -292,7 +295,7 @@ export default async function handler(req, res) {
           ${num(r.keyboard_inactivity)}, ${num(r.mouse_inactivity)},
           ${num(r.calibrated)}, ${num(r.face_visible)}, ${num(r.head_pitch)},
           ${num(r.head_yaw)}, ${num(r.iris_delta)}, ${num(r.eye_openness)},
-          ${num(r.phone_present)}, ${r.label || "unlabelled"}
+          ${num(r.phone_present)}, ${num(r.phone_score)}, ${r.label || "unlabelled"}
         )
         ON CONFLICT (session_id, seq) DO NOTHING`));
     }

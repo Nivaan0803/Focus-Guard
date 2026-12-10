@@ -1,5 +1,8 @@
 """Chart a booth-demo log (``demo_logs/demo_<timestamp>.csv``).
 
+
+
+
 ``session_chart.py`` plots a live session as it ends. This does the same for a
 recorded demo log after the fact, so a run captured at the booth can go on a
 poster. It reads only the columns ``demo_recorder.py`` writes.

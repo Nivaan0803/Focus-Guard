@@ -58,7 +58,7 @@ const OWNWORK_COLUMNS = [
    * biases every per-session measure toward whatever makes people quit. */
   "completed", "stage", "stage_detail", "ended_early",
   "breaks_taken", "break_seconds",
-  "suspensions", "suspended_seconds", "camera_lost",
+  "suspensions", "suspended_seconds", "camera_lost", "phone_detector_ok",
   "finished", "participant", "condition", "minutes", "work_category",
   "probes_shown", "probes_answered", "mw_rate",
   "seconds_away", "times_left", "self_rating", "wall_seconds", "probe_seconds",
@@ -70,7 +70,7 @@ const SART_COLUMNS = [
    * biases every per-session measure toward whatever makes people quit. */
   "completed", "stage", "stage_detail", "ended_early",
   "breaks_taken", "break_seconds",
-  "suspensions", "suspended_seconds", "camera_lost",
+  "suspensions", "suspended_seconds", "camera_lost", "phone_detector_ok",
   "finished", "participant", "condition", "minutes",
   "sart_trials", "sart_targets", "sart_go_trials", "sart_dropped_trials",
   "sart_accuracy", "commission_errors", "commission_rate",
@@ -184,6 +184,7 @@ export default async function handler(req, res) {
         suspensions: r.suspensions ?? 0,
         suspended_seconds: fixed(r.suspended_seconds, 1),
         camera_lost: r.camera_lost ? "1" : "0",
+        phone_detector_ok: r.phone_detector_ok === false ? "0" : "1",
         breaks_taken: r.breaks_taken ?? 0,
         break_seconds: fixed(r.break_seconds, 1),
         finished: r.finished,
@@ -229,6 +230,7 @@ export default async function handler(req, res) {
         suspensions: r.suspensions ?? 0,
         suspended_seconds: fixed(r.suspended_seconds, 1),
         camera_lost: r.camera_lost ? "1" : "0",
+        phone_detector_ok: r.phone_detector_ok === false ? "0" : "1",
         breaks_taken: r.breaks_taken ?? 0,
         break_seconds: fixed(r.break_seconds, 1),
         finished: r.finished,
@@ -255,13 +257,23 @@ export default async function handler(req, res) {
          WHERE ($1::text IS NULL OR s.participant = $1)
          ORDER BY f.session_id, f.elapsed`,
         [participant]);
+      /* The raw dump carries phone_score as a 15th column. kind=training
+       * does NOT - that one stays byte-compatible with the 14 columns
+       * session_logger.py:18 writes, which is what lets train_model.py
+       * consume desktop and browser data unmodified. This export exists for
+       * analysis, and the score is the only way to re-judge the phone
+       * threshold without collecting again. */
+      const RAW_COLUMNS = [...FEATURE_COLUMNS, "phone_score"];
       const out = rows.map((r) => {
         const row = { elapsed: fixed(r.elapsed, 2), label: r.label || "unlabelled" };
         for (const name of FEATURE_COLUMNS.slice(1, -1)) row[name] = fixed(r[name], 4);
+        // Blank, not 0: no verdict was available for that row.
+        row.phone_score = r.phone_score === null || r.phone_score === undefined
+          ? "" : fixed(r.phone_score, 4);
         return row;
       });
       const name = participant ? `${participant.toLowerCase()}_features.csv` : "all_features.csv";
-      return send(res, name, csv(FEATURE_COLUMNS, out));
+      return send(res, name, csv(RAW_COLUMNS, out));
     }
 
     /* The point of the whole redesign: feature rows carrying REAL

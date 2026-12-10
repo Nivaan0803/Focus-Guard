@@ -12,7 +12,49 @@
 const MP_VERSION = "0.10.21";
 const MP_BASE = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MP_VERSION}`;
 
-export const PHONE_SCORE_THRESHOLD = 0.20;   // vision_worker.py:91
+/* What the detector itself will report.
+ *
+ * Deliberately low, and deliberately NOT the threshold that decides
+ * `phone_present`. The detector's own floor filters before the score is
+ * visible, so a high floor here would discard the very candidates needed to
+ * choose a sensible threshold later. Keeping it at 0.20 means every
+ * borderline detection is recorded with its score and can be re-judged
+ * against data already collected. Matches vision_worker.py:91. */
+export const PHONE_SCORE_THRESHOLD = 0.20;
+
+/* What counts as a phone being present.
+ *
+ * 0.20 was used for both jobs, and the recorded data shows what that cost:
+ * of ten detections across two own-work sessions, six lasted 0.26-0.63 s -
+ * one or two detector samples - which is a dark rectangle catching a low
+ * threshold, not somebody checking their phone.
+ *
+ * 0.45 is a judgement, not a measured optimum, and it is applied in code
+ * rather than in the detector so that `phone_score` keeps the evidence for
+ * choosing a different one. Re-derive before quoting any phone figure. */
+export const PHONE_PRESENT_THRESHOLD = 0.45;
+
+/* How many consecutive detector samples must agree before the answer
+ * changes, in each direction.
+ *
+ * Rising is stricter than falling for the same reason the alert score's
+ * smoothing is asymmetric, but pointed the other way: a single frame that
+ * happens to find a phone should not create one, while a phone genuinely in
+ * frame should not flicker out because one frame missed it.
+ *
+ * At roughly 0.36 s a sample, three samples is about 1.1 s. That follows
+ * from the argument against the old behaviour rather than sitting next to
+ * it: if a sub-second detection is not someone checking their phone, then
+ * the threshold has to be over a second. Of the ten detections recorded so
+ * far, four lasted one sample and three lasted two; only three were
+ * sustained, at 3 s each. This keeps those three.
+ *
+ * TUNED ON TEN OBSERVATIONS FROM TWO SESSIONS, which is not enough to call
+ * it right. It is defensible, not measured. Because phone_score is now
+ * stored per row, any other value can be reapplied to data already
+ * collected - do that before quoting a phone figure in results. */
+export const PHONE_RISE_SAMPLES = 3;
+export const PHONE_FALL_SAMPLES = 3;
 
 let _mp = null;
 async function mediapipe() {
