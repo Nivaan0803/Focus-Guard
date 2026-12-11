@@ -1,11 +1,11 @@
 {
-  "version": "isef-v7-2026-12-05",
+  "version": "isef-v8-2026-12-10",
   "title": "Consent to take part in this study",
   "pdf": "consent/isef-informed-consent-v2.pdf",
   "pdfPresent": false,
   "minorAgeThreshold": 18,
   "requireParentSignature": "ifMinor",
-  "studyTitle": "FocusGuard: An Analysis of Real-Time Visual Distraction Detection Through Webcam-Based Gaze and Facial Landmark Tracking Using Heuristic and Decision Trees",
+  "studyTitle": "FocusGuard: Detecting Distraction from a Webcam During Real, Self-Directed Work",
   "researcher": "Nivaan Debnath",
   "sponsor": "Punam Singh",
   "sponsorContact": "PunamKSingh@Katyisd.org",

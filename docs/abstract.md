@@ -12,9 +12,10 @@ honestly be claimed yet.
 
 ## A. The version supported by today's data
 
-**250 words. Engineering category.**
+**250 words. Engineering category.** Both versions carry the project title
+set on 2026-12-10; only the body changes between them.
 
-> **FocusGuard: Validating a Webcam-Based Instrument for Detecting Distraction During Self-Directed Work**
+> **FocusGuard: Detecting Distraction from a Webcam During Real, Self-Directed Work**
 >
 > Systems that claim to detect distraction from a webcam are usually
 > evaluated on acted distraction in laboratory tasks, where the
@@ -49,8 +50,7 @@ honestly be claimed yet.
 
 Fill the bracketed figures from the data; do not soften the limitations.
 
-> **FocusGuard: Detecting Distraction from Webcam Gaze and Facial Landmarks
-> During Self-Directed Work**
+> **FocusGuard: Detecting Distraction from a Webcam During Real, Self-Directed Work**
 >
 > Distraction-detection systems are typically validated on acted inattention
 > in laboratory tasks. This project tested whether distraction can be

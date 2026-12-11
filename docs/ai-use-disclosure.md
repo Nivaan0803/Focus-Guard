@@ -1,8 +1,6 @@
 # Generative AI Use Disclosure — FocusGuard
 
-**Project:** FocusGuard: An Analysis of Real-Time Visual Distraction Detection
-Through Webcam-Based Gaze and Facial Landmark Tracking Using Heuristic and
-Decision Trees
+**Project:** FocusGuard: Detecting Distraction from a Webcam During Real, Self-Directed Work
 
 **Prepared:** 2026-11-17
 
