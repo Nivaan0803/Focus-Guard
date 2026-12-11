@@ -36,7 +36,19 @@ from datetime import date
 from pathlib import Path
 
 CONSENT = Path("web/consent/consent.json")
-DEFAULT_OUT = Path("docs/isef-informed-consent-v2-DRAFT.pdf")
+def default_out(cfg: dict, draft: bool) -> Path:
+    """Name the file after the form version it actually contains.
+
+    It used to be a fixed "v2", which had nothing to do with the version
+    inside: the file said v2 on the outside and isef-v8 on the inside. That
+    is a bad thing to email a sponsor for approval, because the only handle
+    either of you has for "which form did we agree on" is the filename.
+    """
+    # Versions are written "isef-v8-2026-12-10"; the prefix is already in the
+    # filename, so keep the rest rather than saying isef twice.
+    version = str(cfg.get("version", "unversioned")).removeprefix("isef-")
+    suffix = "-DRAFT" if draft else ""
+    return Path(f"docs/isef-informed-consent-{version}{suffix}.pdf")
 
 # Letter, in inches.
 PAGE_W, PAGE_H = 8.5, 11.0
@@ -225,7 +237,8 @@ def main(argv) -> None:
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("-c", "--consent", type=Path, default=CONSENT)
-    ap.add_argument("-o", "--out", type=Path, default=DEFAULT_OUT)
+    ap.add_argument("-o", "--out", type=Path, default=None,
+                    help="output path; defaults to a name carrying the form version")
     ap.add_argument("--final", action="store_true",
                     help="drop the DRAFT banner (only after the SRC has approved the wording)")
     args = ap.parse_args(argv)
@@ -233,6 +246,10 @@ def main(argv) -> None:
     if not args.consent.is_file():
         sys.exit(f"No consent config at {args.consent}")
     cfg = json.loads(args.consent.read_text(encoding="utf-8"))
+
+    # The default name needs the config, so it is resolved after loading it.
+    if args.out is None:
+        args.out = default_out(cfg, draft=not args.final)
 
     pages = build(cfg, args.out, draft=not args.final)
 
@@ -248,7 +265,7 @@ def main(argv) -> None:
         print("\n  Marked DRAFT on every page. Give it to your sponsor to edit.")
         print("  Change wording in consent.json, not in the PDF, then re-run this.")
     print("\nWhen the wording is approved:")
-    print("  1. python make_consent_pdf.py --final -o web/consent/isef-informed-consent-v2.pdf")
+    print("  1. python make_consent_pdf.py --final -o web/consent/isef-informed-consent.pdf")
     print("  2. set \"pdfPresent\": true in web/consent/consent.json")
     print("  3. restore 'and the attached consent form' to the first statement")
     print("  4. git push")
