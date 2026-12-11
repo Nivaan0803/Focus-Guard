@@ -48,46 +48,45 @@ section A.
 
 ## A. The version supported by today's data
 
-Written in the dense, figure-carrying register of a strong ISEF abstract.
-Every number is reproducible from `study/` and the database; none is
-estimated. Unlike section 0 it keeps the technical specifics, because this
-is the version a judge reads.
+Readable prose carrying real technical vocabulary and real numbers. Every
+figure traces to `study/` or the database; none is estimated.
 
-The sentence beginning "Detection performance" is the one that changes once
-participants have run. Everything before it already holds.
+The sentence beginning "Detection performance" is what gets added once
+participants have run. Everything else already holds.
 
 > **FocusGuard: Detecting Distraction from a Webcam During Real,
 > Self-Directed Work**
 >
-> Systems claiming to detect lapses of attention from a webcam are almost
-> universally validated on acted inattention during artificial laboratory
-> tasks, where participants know what is measured and perform the
-> distraction they are asked to display, establishing little about
-> unprompted lapses during genuine work. This project built and validated
-> an instrument that measures distraction while participants work on their
-> own real material, with ground truth supplied by experience-sampling
-> thought probes rather than by assumption.
+> FocusGuard asks whether an ordinary laptop webcam can tell when someone has
+> stopped paying attention to their work. Systems claiming to do this are
+> almost always validated on acted inattention during artificial laboratory
+> tasks, which establishes little about unprompted drift during real work.
+> This project inverts that design. Participants spend a set period on work
+> they genuinely need to do, in their own applications, with a browser page
+> beside them, and are told explicitly not to try to look focused.
 >
-> A browser application converts each frame into twelve features, comprising
-> head pitch and yaw relative to a calibrated neutral pose, iris offset, eye
-> openness, face and mobile-phone presence, and five computer-activity
-> measures, then discards the frame; no imagery is stored or transmitted.
-> Probes interrupt at 2-3.5 minute intervals and label the preceding minute.
+> Each frame passes through a MediaPipe Face Landmarker, which returns 478
+> facial landmarks and a transformation matrix from which head pitch and yaw
+> are recovered as Euler angles relative to a calibrated neutral pose. Iris
+> offset, eye openness and a phone found by an EfficientDet-Lite0 detector
+> complete the camera signals, and five computer-activity measures complete a
+> twelve-feature vector. The frame is then discarded, so no imagery is stored
+> or transmitted. An ordered heuristic decision list scores the vector,
+> smoothed by an asymmetric exponential filter so no single frame raises an
+> alert. Ground truth comes from experience-sampling thought probes every 2
+> to 3.5 minutes, whose answers label the preceding minute and train a
+> decision-tree classifier.
 >
-> Validation across 7,653 recorded samples established a 90 ms median
-> sampling interval with the window visible and 1,000 ms backgrounded, a
-> browser-imposed limit rather than a software fault, with no interval
-> exceeding 1.2 s and facial landmarks resolved in 92-94% of samples.
-> Replacing the audible probe cue with an operating-system notification
-> reduced median response latency from 270 s to 5.2 s; a late answer
-> describes a different moment from the one it labels and cannot be used.
-> Widening the labelling window and probe interval raised usable labelled
-> data from 1.1% to 9.1% of recorded samples without further collection.
->
-> Four defects were isolated that silently destroyed data, including a
-> scheduler-latency proxy that discarded 100% of one session's 52 trials
-> while the participant performed correctly, and an all-or-nothing upload
-> under which four consented participants produced no record.
+> Validation across 7,653 samples established a 90 ms median sampling
+> interval with the window visible and 1,000 ms backgrounded, a browser limit
+> rather than a fault, with no interval over 1.2 s and landmarks resolved in
+> 92 to 94% of samples. Replacing the audible probe cue with an
+> operating-system notification cut median response latency from 270 s to
+> 5.2 s, stopping late answers from mislabelling earlier moments. Widening
+> the labelling window and probe interval raised usable labelled data from
+> 1.1% to 9.1% without further collection. Four defects that silently
+> destroyed data were isolated, including a scheduler-latency proxy that
+> discarded all 52 valid trials of one session.
 
 ---
 
