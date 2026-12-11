@@ -5,8 +5,35 @@ part A is reproducible from `study/` and the database; nothing in it is
 estimated. Part B is the version to submit **once participant data exists**
 and is written so the gaps are obvious rather than quietly filled.
 
-Read part C before submitting either. It is the list of things that cannot
+Section 0 is the plain-language overview. Read part C before submitting either. It is the list of things that cannot
 honestly be claimed yet.
+
+---
+
+## 0. Plain overview
+
+One paragraph describing the project as a whole, in ordinary language. Use
+it for a board panel, an introduction, or any time someone asks what the
+project is. It is not the ISEF abstract - that is section A.
+
+> FocusGuard is a system that tries to tell, from an ordinary laptop webcam,
+> when someone has stopped paying attention to their work.
+>
+> Most attempts at this are tested in a lab: a person is given an artificial
+> task, told to act distracted, and the system is scored on whether it
+> noticed. That proves very little, because acted distraction looks nothing
+> like the real thing. FocusGuard takes the opposite approach. Participants
+> work on something they genuinely need to do - an essay, revision, a
+> project - for a set period, in their own applications, while a browser
+> page sits beside them with the camera on. They are explicitly told not to
+> try to look focused.
+>
+> The page turns each video frame into twelve numbers, such as how far the
+> head is turned, how open the eyes are, and whether a phone is visible, and
+> then throws the frame away. No image is ever stored or sent. To find out
+> what was actually happening, the session occasionally interrupts and asks
+> one question: where was your attention just now? That answer is the only
+> ground truth, and everything the system learns is measured against it.
 
 ---
 
