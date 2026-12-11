@@ -12,35 +12,37 @@ honestly be claimed yet.
 
 ## 0. Plain overview
 
-250 words, plain language, no figures. For a board panel, an introduction,
-or anyone who asks what the project is. The ISEF abstract is section A.
+Plain language, no figures, no measurement detail. For a board panel, an
+introduction, or anyone who asks what the project is. The ISEF abstract is
+section A.
 
-> FocusGuard is a system that tries to tell, from an ordinary laptop webcam,
+> FocusGuard is a system that tries to tell from an ordinary laptop webcam
 > when someone has stopped paying attention to their work.
 >
-> Most attempts at this are tested in a lab: someone is given an artificial
+> Most attempts at this are tested in a lab. Someone is given an artificial
 > task, told to act distracted, and the system is scored on whether it
-> noticed. That proves little, because acted distraction looks nothing like
-> the real thing. FocusGuard does the opposite. Participants work on
-> something they genuinely need to do - an essay, revision, a project - in
-> their own applications, while a browser page sits beside them with the
-> camera on. They are explicitly told not to try to look focused.
+> noticed. That proves very little, because acted distraction looks nothing
+> like the real thing. FocusGuard works the other way round. Participants
+> spend a set period on work they genuinely need to do, in their own
+> applications, with a browser page open beside them and the camera on.
+> They are told plainly not to try to look focused, because a recording of
+> someone forcing themselves to concentrate would teach the system nothing.
 >
-> The page turns each video frame into twelve numbers - how far the head is
-> turned, how open the eyes are, whether a phone is visible - then throws the
-> frame away. No image is ever stored or sent, and the screen is never
-> captured. Those numbers feed rules that score how likely it is attention
-> has drifted, smoothed so one stray frame triggers nothing.
+> Each video frame is turned into a handful of measurements and thrown away.
+> No image is stored or sent anywhere and the screen is never captured. The
+> measurements feed rules that score how likely it is that attention has
+> wandered, smoothed so one odd frame sets nothing off.
 >
-> To find out what was really happening, the session occasionally interrupts
-> and asks one question: where was your attention just now? That answer is
-> the project's only ground truth, and everything the system claims to detect
-> is measured against it.
+> What the system believes is then checked against what the participant
+> says. Every few minutes the session pauses and asks where their attention
+> had just been. Those answers are the only ground truth the project has,
+> and every claim the system makes is judged against them.
 >
-> Participants run three kinds of session: one where the system warns them
-> when it thinks they have drifted, one where it watches silently, and one
-> with no camera. Comparing them separates two questions - whether
-> distraction can be detected from a webcam, and whether saying so helps.
+> Each participant works through three kinds of session. In one the system
+> warns them when it thinks they have drifted, in another it watches without
+> interrupting, and in the third the camera stays off. Running all three
+> keeps two questions apart, since detecting distraction and doing something
+> useful about it are different achievements.
 
 ---
 
