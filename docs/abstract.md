@@ -29,11 +29,22 @@ project is. It is not the ISEF abstract - that is section A.
 > try to look focused.
 >
 > The page turns each video frame into twelve numbers, such as how far the
-> head is turned, how open the eyes are, and whether a phone is visible, and
-> then throws the frame away. No image is ever stored or sent. To find out
-> what was actually happening, the session occasionally interrupts and asks
-> one question: where was your attention just now? That answer is the only
-> ground truth, and everything the system learns is measured against it.
+> head is turned, how open the eyes are, and whether a phone is visible, then
+> throws the frame away. No image is ever stored or sent, and the screen is
+> never captured. Those numbers feed rules that score how likely it is that
+> attention has drifted, smoothed so one stray frame cannot trigger anything.
+>
+> To find out what was actually happening, the session occasionally
+> interrupts and asks one question: where was your attention just now? That
+> answer is the only ground truth in the project, and everything the system
+> claims to detect is measured against it rather than against an assumption
+> about what distraction looks like.
+>
+> Participants run one of three kinds of session: one where the system warns
+> them when it thinks they have drifted, one where it watches silently, and
+> one with no camera at all. Comparing them separates two questions - whether
+> distraction can be detected from a webcam, and whether telling somebody
+> about it helps them concentrate.
 
 ---
 
