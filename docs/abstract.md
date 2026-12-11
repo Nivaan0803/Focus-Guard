@@ -48,8 +48,9 @@ section A.
 
 ## A. The version supported by today's data
 
-Readable prose carrying real technical vocabulary and real numbers. Every
-figure traces to `study/` or the database; none is estimated.
+250 words. Readable prose carrying real technical vocabulary and real
+numbers; every figure traces to `study/` or the database, none is
+estimated.
 
 The sentence beginning "Detection performance" is what gets added once
 participants have run. Everything else already holds.
@@ -58,35 +59,33 @@ participants have run. Everything else already holds.
 > Self-Directed Work**
 >
 > FocusGuard asks whether an ordinary laptop webcam can tell when someone has
-> stopped paying attention to their work. Systems claiming to do this are
-> almost always validated on acted inattention during artificial laboratory
-> tasks, which establishes little about unprompted drift during real work.
-> This project inverts that design. Participants spend a set period on work
-> they genuinely need to do, in their own applications, with a browser page
-> beside them, and are told explicitly not to try to look focused.
+> stopped paying attention to their work. Systems claiming this are almost
+> always validated on acted inattention during artificial tasks, which
+> establishes little about unprompted drift during real work. This project
+> inverts that design: participants spend a set period on work they genuinely
+> need to do, in their own applications, told explicitly not to try to look
+> focused.
 >
-> Each frame passes through a MediaPipe Face Landmarker, which returns 478
-> facial landmarks and a transformation matrix from which head pitch and yaw
-> are recovered as Euler angles relative to a calibrated neutral pose. Iris
-> offset, eye openness and a phone found by an EfficientDet-Lite0 detector
-> complete the camera signals, and five computer-activity measures complete a
-> twelve-feature vector. The frame is then discarded, so no imagery is stored
-> or transmitted. An ordered heuristic decision list scores the vector,
-> smoothed by an asymmetric exponential filter so no single frame raises an
-> alert. Ground truth comes from experience-sampling thought probes every 2
-> to 3.5 minutes, whose answers label the preceding minute and train a
-> decision-tree classifier.
+> Each frame passes through a MediaPipe Face Landmarker returning 478 facial
+> landmarks and a transformation matrix yielding head pitch and yaw as Euler
+> angles relative to a calibrated neutral pose. Iris offset, eye openness and
+> a phone found by an EfficientDet-Lite0 detector complete the camera
+> signals; five computer-activity measures complete a twelve-feature vector.
+> The frame is discarded, so no imagery is stored or transmitted. An ordered
+> heuristic decision list scores the vector, smoothed by an asymmetric
+> exponential filter so no single frame raises an alert. Experience-sampling
+> thought probes every 2 to 3.5 minutes label the preceding minute and train
+> a decision-tree classifier.
 >
 > Validation across 7,653 samples established a 90 ms median sampling
 > interval with the window visible and 1,000 ms backgrounded, a browser limit
-> rather than a fault, with no interval over 1.2 s and landmarks resolved in
-> 92 to 94% of samples. Replacing the audible probe cue with an
-> operating-system notification cut median response latency from 270 s to
-> 5.2 s, stopping late answers from mislabelling earlier moments. Widening
-> the labelling window and probe interval raised usable labelled data from
-> 1.1% to 9.1% without further collection. Four defects that silently
-> destroyed data were isolated, including a scheduler-latency proxy that
-> discarded all 52 valid trials of one session.
+> rather than a fault, landmarks resolving in 92 to 94% of samples.
+> Replacing the audible probe cue with an operating-system notification cut
+> median response latency from 270 s to 5.2 s, stopping late answers from
+> mislabelling earlier moments. Widening the labelling window raised usable
+> labelled data from 1.1% to 9.1% without further collection, and four silent
+> data-destroying defects were isolated, one discarding all 52 valid trials
+> of a session.
 
 ---
 
