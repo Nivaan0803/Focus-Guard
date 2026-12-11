@@ -1,12 +1,37 @@
 # ISEF registration form — AI and dataset questions
 
+## Short answers, for the form fields
+
+**Did your project involve the use of AI and/or Machine Learning? — Yes**
+
+> The project uses two pre-trained Google models as components: MediaPipe
+> Face Landmarker (478 facial landmarks and head pose) and EfficientDet-Lite0
+> (phone detection). I also train a scikit-learn decision-tree classifier on
+> data I collected myself, labelled by participants' thought-probe answers.
+> Claude (Anthropic) was used during development to help write and review
+> code and documentation; the research question, study design and
+> interpretation of results are my own.
+
+**Did your project involve datasets (not created by you)? — Yes**
+
+> No external dataset was analysed; all data were collected by me from
+> consenting participants. However, the two pre-trained models I use were
+> trained by Google on datasets I did not create: EfficientDet-Lite0 on COCO
+> (cocodataset.org) and MediaPipe Face Landmarker on Google's face datasets.
+> Both models are publicly available and free to download.
+
+Longer versions below, if a judge asks follow-ups or the form allows more
+room.
+
+---
+
 Paste-ready answers. Both are written to over-disclose rather than
 under-disclose: an SRC would far rather read an explanation it did not need
 than discover something that was left out.
 
 ---
 
-## "Did your project involve the use of AI and/or Machine Learning?"
+## Long version: AI and Machine Learning
 
 **Answer: Yes.**
 
@@ -44,7 +69,7 @@ than discover something that was left out.
 
 ---
 
-## "Did your project involve datasets (not created by you)?"
+## Long version: datasets
 
 **Answer: Yes** — indirectly, and the distinction is worth stating plainly.
 
