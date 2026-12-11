@@ -48,37 +48,46 @@ section A.
 
 ## A. The version supported by today's data
 
-**250 words. Engineering category.** Both versions carry the project title
-set on 2026-12-10; only the body changes between them.
+Written in the dense, figure-carrying register of a strong ISEF abstract.
+Every number is reproducible from `study/` and the database; none is
+estimated. Unlike section 0 it keeps the technical specifics, because this
+is the version a judge reads.
 
-> **FocusGuard: Detecting Distraction from a Webcam During Real, Self-Directed Work**
+The sentence beginning "Detection performance" is the one that changes once
+participants have run. Everything before it already holds.
+
+> **FocusGuard: Detecting Distraction from a Webcam During Real,
+> Self-Directed Work**
 >
-> Systems that claim to detect distraction from a webcam are usually
-> evaluated on acted distraction in laboratory tasks, where the
-> participant knows what is being measured. This project asked whether such
-> a system can be built to measure unacted distraction during a person's own
-> real work, and what has to be true of the instrument before its output
-> means anything.
+> Systems claiming to detect lapses of attention from a webcam are almost
+> universally validated on acted inattention during artificial laboratory
+> tasks, where participants know what is measured and perform the
+> distraction they are asked to display, establishing little about
+> unprompted lapses during genuine work. This project built and validated
+> an instrument that measures distraction while participants work on their
+> own real material, with ground truth supplied by experience-sampling
+> thought probes rather than by assumption.
 >
-> A browser application was built that converts each webcam frame into
-> twelve numeric features — head pose, iris offset, eye openness, face and
-> phone presence, and five computer-activity measures — and discards the
-> frame. Ground truth comes from thought probes: the session interrupts at
-> intervals and asks where the participant's attention just was. Participants
-> work on their own material for a set period while the page records beside
-> them.
+> A browser application converts each frame into twelve features, comprising
+> head pitch and yaw relative to a calibrated neutral pose, iris offset, eye
+> openness, face and mobile-phone presence, and five computer-activity
+> measures, then discards the frame; no imagery is stored or transmitted.
+> Probes interrupt at 2-3.5 minute intervals and label the preceding minute.
 >
-> Instrument validation produced the measurable results. Sampling runs at a
-> 90 ms median while the window is visible and 1000 ms while it is
-> backgrounded, a browser limit rather than a software fault. Announcing
-> probes with a desktop notification rather than a chime reduced median
-> response latency from 270 s to 5 s; a late answer describes a different
-> moment and cannot label anything. Widening the labelling window and probe
-> frequency raised usable labels from 1.1% to 9.1% of recorded rows.
+> Validation across 7,653 recorded samples established a 90 ms median
+> sampling interval with the window visible and 1,000 ms backgrounded, a
+> browser-imposed limit rather than a software fault, with no interval
+> exceeding 1.2 s and facial landmarks resolved in 92-94% of samples.
+> Replacing the audible probe cue with an operating-system notification
+> reduced median response latency from 270 s to 5.2 s; a late answer
+> describes a different moment from the one it labels and cannot be used.
+> Widening the labelling window and probe interval raised usable labelled
+> data from 1.1% to 9.1% of recorded samples without further collection.
 >
-> Four defects were found that silently destroyed data, including a timing
-> proxy that discarded 100% of one session's trials. Each is documented with
-> the evidence that exposed it.
+> Four defects were isolated that silently destroyed data, including a
+> scheduler-latency proxy that discarded 100% of one session's 52 trials
+> while the participant performed correctly, and an all-or-nothing upload
+> under which four consented participants produced no record.
 
 ---
 
