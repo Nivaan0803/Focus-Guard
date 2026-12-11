@@ -58,33 +58,35 @@ participants have run. Everything else already holds.
 > **FocusGuard: Detecting Distraction from a Webcam During Real,
 > Self-Directed Work**
 >
-> FocusGuard asks whether an ordinary webcam can tell when someone has
-> stopped paying attention to their work. Systems claiming this are almost
-> always validated on acted inattention during artificial tasks, establishing
-> little about unprompted drift during real work. This project
-> inverts that design: participants spend a set period on work they genuinely
-> need to do, in their own applications, told explicitly not to try to look
-> focused.
+> FocusGuard tests whether an ordinary webcam can tell when someone has
+> stopped paying attention to their work.
 >
-> A MediaPipe Face Landmarker returns 478 facial landmarks and a
-> transformation matrix yielding head pitch and yaw as Euler angles against
-> a calibrated neutral pose. Iris offset, eye openness and
-> a phone found by an EfficientDet-Lite0 detector complete the camera
-> signals; five computer-activity measures complete a twelve-feature vector.
-> Frames are discarded unstored and untransmitted. An ordered
-> heuristic decision list scores the vector, smoothed by an asymmetric
-> exponential filter so no single frame raises an alert. Experience-sampling
-> thought probes every 2 to 3.5 minutes label the preceding minute and train
-> a decision-tree classifier.
+> Most systems that claim to do this are tested in a lab. A participant gets
+> an artificial task, is told to act distracted, and the system is scored on
+> whether it noticed. That says little about the drift that happens when
+> nobody is pretending. This project does the opposite. Participants spend a
+> set period on work they actually need to finish, in their own
+> applications, and are told plainly not to try to look focused.
 >
-> Validation across 7,653 samples established a 90 ms median sampling
-> interval, 1,000 ms when backgrounded by browser throttling, with landmarks
-> resolving in 92 to 94% of samples. Replacing
-> the audible probe cue with an operating-system notification cut median
-> response latency from 270 s to 5.2 s, stopping late answers mislabelling
-> earlier moments. Widening the labelling window raised usable labelled data
-> from 1.1% to 9.1%, and four silent data-destroying defects were isolated,
-> one discarding all 52 valid trials of a session.
+> A MediaPipe Face Landmarker reads each frame and returns 478 facial
+> landmarks and a transformation matrix. From that matrix the system recovers
+> head pitch and yaw as Euler angles, measured against a neutral pose taken
+> during calibration. Iris offset, eye openness, and a phone picked up by an
+> EfficientDet-Lite0 detector fill out the camera signals, and five measures
+> of computer activity complete a twelve-feature vector. The frame is thrown
+> away as soon as it has been measured, so no video is stored or sent. A
+> heuristic decision list scores the vector, and an asymmetric exponential
+> filter smooths that score so one bad frame cannot set off an alert. Every
+> few minutes the session stops and asks where the participant's attention
+> has just been. Those answers label the previous minute, and a decision-tree
+> classifier learns from them.
+>
+> Across 7,653 samples the system recorded one every 90 milliseconds while
+> its window was visible, slowing to 1,000 when the browser throttled it, and
+> found landmarks in 92 to 94 percent of frames. Announcing the probe with a
+> desktop notification instead of a chime brought the median answer back from
+> 270 seconds to 5.2. Four faults turned up that had been quietly destroying
+> data, one throwing away all 52 trials of a session that ran perfectly well.
 
 ---
 
