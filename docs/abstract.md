@@ -58,35 +58,29 @@ participants have run. Everything else already holds.
 > **FocusGuard: Detecting Distraction from a Webcam During Real,
 > Self-Directed Work**
 >
-> FocusGuard tests whether an ordinary webcam can tell when someone has
-> stopped paying attention to their work.
->
-> Most systems that claim to do this are tested in a lab. A participant gets
-> an artificial task, is told to act distracted, and the system is scored on
-> whether it noticed. That says little about the drift that happens when
-> nobody is pretending. This project does the opposite. Participants spend a
-> set period on work they actually need to finish, in their own
-> applications, and are told plainly not to try to look focused.
->
-> A MediaPipe Face Landmarker reads each frame and returns 478 facial
-> landmarks and a transformation matrix. From that matrix the system recovers
-> head pitch and yaw as Euler angles, measured against a neutral pose taken
-> during calibration. Iris offset, eye openness, and a phone picked up by an
-> EfficientDet-Lite0 detector fill out the camera signals, and five measures
-> of computer activity complete a twelve-feature vector. The frame is thrown
-> away as soon as it has been measured, so no video is stored or sent. A
-> heuristic decision list scores the vector, and an asymmetric exponential
-> filter smooths that score so one bad frame cannot set off an alert. Every
-> few minutes the session stops and asks where the participant's attention
-> has just been. Those answers label the previous minute, and a decision-tree
-> classifier learns from them.
->
-> Across 7,653 samples the system recorded one every 90 milliseconds while
-> its window was visible, slowing to 1,000 when the browser throttled it, and
-> found landmarks in 92 to 94 percent of frames. Announcing the probe with a
-> desktop notification instead of a chime brought the median answer back from
-> 270 seconds to 5.2. Four faults turned up that had been quietly destroying
-> data, one throwing away all 52 trials of a session that ran perfectly well.
+> FocusGuard tests whether a standard webcam can catch real lapses in
+> attention while someone works. Systems like this are almost always
+> validated in a lab, where a participant is handed an artificial task and
+> told to act distracted, which proves very little about the drift that
+> happens when nobody is performing. This project does the opposite.
+> Participants work on something they genuinely need to finish, in their own
+> applications, and are told plainly not to try to look focused. A MediaPipe
+> Face Landmarker pulls 478 facial landmarks and a head-pose matrix out of
+> each frame, joined by iris offset, eye openness, phone detection and five
+> measures of computer activity to form a twelve-feature vector. The frame is
+> thrown away the moment it has been measured, so no video is ever stored or
+> sent. A heuristic decision list scores the vector and a smoothing filter
+> holds that score steady, so one bad frame cannot raise a false alarm.
+> Experience-sampling thought probes interrupt every few minutes and label
+> the previous minute, and those labels train a decision-tree classifier.
+> Each participant runs three kinds of session, with alerts on, with silent
+> recording, and with no camera at all, which keeps two questions apart:
+> whether distraction can be detected, and whether telling someone about it
+> helps. Across 7,653 samples at a 90 ms median, the system resolved
+> landmarks in 92 to 94 percent of frames. Replacing the audio chime with a
+> desktop notification cut median response time from 270 seconds to 5.2. Four
+> silent data-loss faults surfaced along the way, one discarding all 52
+> trials of a session the participant had completed perfectly.
 
 ---
 
