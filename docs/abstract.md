@@ -1,4 +1,6 @@
 
+
+
 # ISEF abstract — draft
 
 Written 2026-12-10 against the data actually collected. Every figure in
@@ -81,7 +83,15 @@ participants have run. Everything else already holds.
 > landmarks in 92 to 94 percent of frames. Replacing the audio chime with a
 > desktop notification cut median response time from 270 seconds to 5.2. Four
 > silent data-loss faults surfaced along the way, one discarding all 52
-> trials of a session the participant had completed perfectly.
+> trials of a session the participant had completed perfectly. The system
+> combines two pre-trained Google models, MediaPipe Face Landmarker and
+> EfficientDet-Lite0, with a scikit-learn decision tree trained on my own
+> probe-labelled data; generative AI (Claude, Anthropic) assisted in writing
+> and reviewing the application code and documentation. FocusGuard shows
+> that unacted distraction can be measured outside the lab on ordinary
+> consumer hardware, and that the limiting factor is not how much camera
+> data a session records but how many honestly labelled moments it can
+> collect.
 
 ---
 
