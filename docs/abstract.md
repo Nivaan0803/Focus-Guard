@@ -79,11 +79,11 @@ participants have run. Everything else already holds.
 > Each participant runs three kinds of session, with alerts on, with silent
 > recording, and with no camera at all, which keeps two questions apart:
 > whether distraction can be detected, and whether telling someone about it
-> helps. Across 7,653 samples at a 90 ms median, the system resolved
-> landmarks in 92 to 94 percent of frames. Replacing the audio chime with a
-> desktop notification cut median response time from 270 seconds to 5.2. Four
-> silent data-loss faults surfaced along the way, one discarding all 52
-> trials of a session the participant had completed perfectly. FocusGuard
+> helps. Across 7,653 samples at a 90 ms median, landmarks resolved in 92 to
+> 94 percent of frames, swapping the audio chime for a desktop notification
+> cut median probe response from 270 seconds to 5.2, and four silent
+> data-loss faults surfaced, one discarding all 52 trials of a completed
+> session. FocusGuard
 > shows that unacted distraction can be measured outside the lab on ordinary
 > consumer hardware, and that the limiting factor is not how much camera data
 > a session records but how many honestly labelled moments it can collect.
