@@ -252,7 +252,7 @@ export default async function handler(req, res) {
 
     if (kind === "features") {
       const { rows } = await q.query(
-        `SELECT f.* FROM feature_rows f
+        `SELECT f.*, s.participant FROM feature_rows f
          JOIN sessions s ON s.id = f.session_id
          WHERE ($1::text IS NULL OR s.participant = $1)
          ORDER BY f.session_id, f.elapsed`,
@@ -263,9 +263,15 @@ export default async function handler(req, res) {
        * consume desktop and browser data unmodified. This export exists for
        * analysis, and the score is the only way to re-judge the phone
        * threshold without collecting again. */
-      const RAW_COLUMNS = [...FEATURE_COLUMNS, "phone_score"];
+      /* session_id and participant lead, so any analysis can group rows by
+       * the sitting they came from. Without them the only way to tell one
+       * session from the next was to watch for `elapsed` going backwards,
+       * which is guesswork and breaks on a resumed session. */
+      const RAW_COLUMNS = ["session_id", "participant",
+                           ...FEATURE_COLUMNS, "phone_score"];
       const out = rows.map((r) => {
-        const row = { elapsed: fixed(r.elapsed, 2), label: r.label || "unlabelled" };
+        const row = { session_id: r.session_id, participant: r.participant,
+                      elapsed: fixed(r.elapsed, 2), label: r.label || "unlabelled" };
         for (const name of FEATURE_COLUMNS.slice(1, -1)) row[name] = fixed(r[name], 4);
         // Blank, not 0: no verdict was available for that row.
         row.phone_score = r.phone_score === null || r.phone_score === undefined
