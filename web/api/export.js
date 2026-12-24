@@ -62,6 +62,11 @@ const OWNWORK_COLUMNS = [
   "finished", "participant", "condition", "minutes", "work_category",
   "probes_shown", "probes_answered", "mw_rate",
   "seconds_away", "times_left", "self_rating", "wall_seconds", "probe_seconds",
+  /* How many times the detector would have alerted. Stored all along and
+   * never exported, so the alert rate - one of the few results the pilot
+   * data actually supports - could not be computed without a direct
+   * database query. */
+  "alerts",
 ];
 
 const SART_COLUMNS = [
@@ -77,6 +82,11 @@ const SART_COLUMNS = [
   "omission_errors", "omission_rate", "rt_mean_ms", "rt_sd_ms", "rt_cv",
   "probes_shown", "probes_answered", "mw_rate",
   "seconds_away", "times_left", "self_rating", "wall_seconds", "probe_seconds",
+  /* How many times the detector would have alerted. Stored all along and
+   * never exported, so the alert rate - one of the few results the pilot
+   * data actually supports - could not be computed without a direct
+   * database query. */
+  "alerts",
 ];
 
 const TRIAL_COLUMNS = [
@@ -211,6 +221,7 @@ export default async function handler(req, res) {
         self_rating: r.self_rating ?? "",
         wall_seconds: fixed(r.wall_seconds, 1),
         probe_seconds: fixed(r.probe_seconds, 1),
+        alerts: r.alerts ?? "",
       }));
       return send(res, "results_sart.csv", csv(SART_COLUMNS, out));
     }
@@ -246,6 +257,7 @@ export default async function handler(req, res) {
         self_rating: r.self_rating ?? "",
         wall_seconds: fixed(r.wall_seconds, 1),
         probe_seconds: fixed(r.probe_seconds, 1),
+        alerts: r.alerts ?? "",
       }));
       return send(res, "results_ownwork.csv", csv(OWNWORK_COLUMNS, out));
     }
