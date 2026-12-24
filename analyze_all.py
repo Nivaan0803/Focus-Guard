@@ -19,6 +19,7 @@ fill the results panel of a board on their own.
 """
 from __future__ import annotations
 
+import argparse
 import csv
 import statistics
 import sys
@@ -28,6 +29,7 @@ from pathlib import Path
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+from matplotlib.backends.backend_pdf import PdfPages
 
 ROOT = Path(__file__).resolve().parent
 STUDY = ROOT / "study"
@@ -42,13 +44,27 @@ RED = "#b4423a"
 GREEN = "#3f7d4e"
 GRID = "#dfe3e8"
 
+# 150 dpi is right for reading on screen and in a PDF. A figure printed
+# eight inches wide on a board needs 300: at 150 the text goes soft enough
+# for a judge standing two feet away to notice. --poster switches both the
+# resolution and the type size, since a poster is read further away.
+POSTER = "--poster" in sys.argv
+DPI = 300 if POSTER else 150
+
+# --pdf collects every figure and every table into one document, so the
+# whole result set is a single file to print, email or hand to a sponsor.
+MAKE_PDF = "--pdf" in sys.argv
+PDF_OUT = ROOT / "docs" / "focusguard-data.pdf"
+_pdf = None
+_captured = []
+
 plt.rcParams.update({
-    "figure.dpi": 150,
-    "savefig.dpi": 150,
-    "font.size": 9,
+    "figure.dpi": DPI,
+    "savefig.dpi": DPI,
+    "font.size": 12 if POSTER else 9,
     "axes.edgecolor": MUTED,
     "axes.labelcolor": INK,
-    "axes.titlesize": 10,
+    "axes.titlesize": 14 if POSTER else 10,
     "axes.titleweight": "bold",
     "text.color": INK,
     "xtick.color": MUTED,
@@ -84,9 +100,14 @@ def style(ax, title, xlabel=None, ylabel=None):
 
 
 def save(fig, name):
-    FIGS.mkdir(parents=True, exist_ok=True)
-    out = FIGS / name
+    """Poster renders go to docs/figures/poster/ so the screen-resolution
+    originals are never overwritten by a print run, or the other way round."""
+    out_dir = FIGS / "poster" if POSTER else FIGS
+    out_dir.mkdir(parents=True, exist_ok=True)
+    out = out_dir / name
     fig.savefig(out, bbox_inches="tight", facecolor="white")
+    if MAKE_PDF and _pdf is not None:
+        _pdf.savefig(fig, bbox_inches="tight", facecolor="white")
     plt.close(fig)
     print(f"    wrote {out.relative_to(ROOT)}")
     return out
@@ -96,10 +117,25 @@ def table(headers, rows, widths=None):
     widths = widths or [max(len(str(h)), *(len(str(r[i])) for r in rows)) + 2
                         for i, h in enumerate(headers)]
     line = "".join(str(h).ljust(w) for h, w in zip(headers, widths))
-    print("  " + line)
-    print("  " + "-" * (sum(widths) - 2))
+    out = ["  " + line, "  " + "-" * (sum(widths) - 2)]
     for r in rows:
-        print("  " + "".join(str(c).ljust(w) for c, w in zip(r, widths)))
+        out.append("  " + "".join(str(c).ljust(w) for c, w in zip(r, widths)))
+    for ln in out:
+        print(ln)
+    if MAKE_PDF:
+        _captured.append(("table", "\n".join(out)))
+
+
+def heading(text):
+    print(text)
+    if MAKE_PDF:
+        _captured.append(("heading", text.strip()))
+
+
+def note(text):
+    print(text)
+    if MAKE_PDF:
+        _captured.append(("note", text.strip()))
 
 
 # --------------------------------------------------------------- sessions --
@@ -111,6 +147,9 @@ def sessions_by_id(own, sart):
 
 
 def main():
+    argparse.ArgumentParser(description=__doc__).add_argument(
+        "--poster", action="store_true",
+        help="render at 300 dpi with larger type, into docs/figures/poster/")
     feats = load("all_features.csv")
     own = load("results_ownwork.csv")
     probes = load("probe_responses.csv")
@@ -137,12 +176,18 @@ def main():
         }
     order = sorted(meta, key=lambda s: -meta[s]["span"])
 
+    global _pdf
+    if MAKE_PDF:
+        PDF_OUT.parent.mkdir(parents=True, exist_ok=True)
+        _pdf = PdfPages(PDF_OUT)
+        cover(_pdf, own, probes, feats)
+
     print("\n" + "=" * 72)
     print("  FOCUSGUARD - every table and figure the data supports")
     print("=" * 72)
 
     # ---------------------------------------------------------- 1. sessions
-    print("\n\n1. SESSIONS\n")
+    heading("\n\n1. SESSIONS\n")
     rows = []
     for r in own:
         rows.append([r["finished"][:10], r["participant"], r["condition"],
@@ -152,7 +197,7 @@ def main():
     table(["Date", "Who", "Condition", "Min", "Category", "Done", "Probes", "Rating"], rows)
 
     # ------------------------------------------------- 2. sampling interval
-    print("\n\n2. SAMPLING INTERVAL\n")
+    heading("\n\n2. SAMPLING INTERVAL\n")
     vis, hid = [], []
     for sid in order:
         live = meta[sid]["live"]
@@ -170,12 +215,12 @@ def main():
         rows.append([name, len(s), f"{statistics.median(s):.0f}",
                      f"{s[int(.9*(len(s)-1))]:.0f}", f"{max(s):.0f}"])
     table(["State", "Intervals", "Median ms", "p90 ms", "Max ms"], rows)
-    print("\n  90 ms is the design target. The second peak at 1,000 ms is the")
-    print("  browser throttling a BACKGROUNDED page, not a fault. Note that")
-    print("  'not focused' is not the same as hidden: a window sitting beside")
-    print("  the participant's work is unfocused but visible, and still samples")
-    print("  at full rate - which is why that row's median is near 90 ms and its")
-    print("  p90 is near 1,000.")
+    note("\n  90 ms is the design target. The second peak at 1,000 ms is the\n"
+         "  browser throttling a BACKGROUNDED page, not a fault. Note that\n"
+         "  'not focused' is not the same as hidden: a window sitting beside\n"
+         "  the participant's work is unfocused but visible, and still samples\n"
+         "  at full rate - which is why that row's median is near 90 ms and\n"
+         "  its p90 is near 1,000.")
 
     # Counted into log-spaced bins by hand and drawn as grouped bars.
     # ax.hist with a log x-axis and a bin starting at 0 draws that first bin
@@ -216,7 +261,7 @@ def main():
     save(fig, "fig_sampling.png")
 
     # ---------------------------------------------------- 3. signal quality
-    print("\n\n3. SIGNAL QUALITY (task rows only)\n")
+    heading("\n\n3. SIGNAL QUALITY (task rows only)\n")
     rows, names, face_pct = [], [], []
     for sid in order:
         task = [r for r in meta[sid]["rows"] if r["label"] == "task"]
@@ -244,7 +289,7 @@ def main():
     save(fig, "fig_face_detection.png")
 
     # ------------------------------------------------------ 4. probe timing
-    print("\n\n4. PROBE RESPONSE LATENCY\n")
+    heading("\n\n4. PROBE RESPONSE LATENCY\n")
     prows, lat, cols, plabels = [], [], [], []
     for p in probes:
         secs = num(p["latency_ms"]) / 1000
@@ -257,7 +302,9 @@ def main():
         cols.append(AMBER if cue == "chime only" else GREEN)
         plabels.append(f"{p['participant']}\n{cue}")
     table(["Who", "Cue", "Fired at", "Answer", "Latency", "Usable"], prows)
-    print("\n  Three answers is the entire ground truth of the project.")
+    note("\n  Three answers is the entire ground truth of the project. The\n"
+         "  chime-only probe went unnoticed for 270 s; a late answer reports a\n"
+         "  different moment from the one it labels, so it is discarded.")
 
     fig, ax = plt.subplots(figsize=(6.4, 3.0))
     ax.bar(range(len(lat)), lat, color=cols, width=0.5)
@@ -273,7 +320,7 @@ def main():
     save(fig, "fig_probe_latency.png")
 
     # -------------------------------------------------------- 5. alert rate
-    print("\n\n5. HOW OFTEN THE DETECTOR WOULD ALERT\n")
+    heading("\n\n5. HOW OFTEN THE DETECTOR WOULD ALERT\n")
     arows, anames, rates = [], [], []
     for r in own:
         wall = num(r["wall_seconds"])
@@ -287,9 +334,9 @@ def main():
         rates.append(per_hour)
     if arows:
         table(["Who", "Condition", "Minutes", "Alerts", "Per hour"], arows)
-        print("\n  Roughly one interruption a minute. A focus tool that interrupts")
-        print("  this often gets switched off, which is a usability result in its")
-        print("  own right.")
+        note("\n  Roughly one interruption a minute. A focus tool that\n"
+              "  interrupts this often gets switched off, which is a usability\n"
+              "  result in its own right.")
 
         fig, ax = plt.subplots(figsize=(6.4, 3.0))
         bars = ax.bar(anames, rates, color=RED, width=0.45)
@@ -297,14 +344,15 @@ def main():
             ax.text(b.get_x() + b.get_width() / 2, v + 1.5, f"{v:.0f}/hr",
                     ha="center", fontsize=9, weight="bold")
         ax.axhline(60, color=INK, linewidth=1, linestyle=":")
-        ax.text(len(rates) - 0.5, 61.5, "one every minute", fontsize=8,
-                color=INK, ha="right")
+        # Anchored to the left edge: at poster type sizes a right-anchored
+        # label ran off the axis.
+        ax.text(-0.42, 62, "one every minute", fontsize=8, color=INK, ha="left")
         ax.set_ylim(0, max(rates) * 1.35)
         style(ax, "Alerts the detector would raise, per hour", None, "alerts per hour")
         save(fig, "fig_alert_rate.png")
 
     # ---------------------------------------------- 6. labelled data so far
-    print("\n\n6. LABELLED DATA\n")
+    heading("\n\n6. LABELLED DATA\n")
     labs = defaultdict(int)
     for r in train:
         labs[r["label"]] += 1
@@ -313,13 +361,13 @@ def main():
           [[k, v, f"{v/total_task:.1%}"] for k, v in sorted(labs.items())])
     windows = len({(p["session_id"], p["probe_index"]) for p in probes
                    if num(p["latency_ms"]) / 1000 <= 180})
-    print(f"\n  {sum(labs.values())} rows, but they come from {windows} labelled")
-    print("  window(s) in 1 session. Rows inside a window are near-copies, so")
-    print("  this is 2 observations wearing a disguise - not 120.")
-    print("  No accuracy figure is drawn here for that reason.")
+    note(f"\n  {sum(labs.values())} rows, but they come from {windows} labelled\n"
+         "  window(s) in 1 session. Rows inside a window are near-copies, so\n"
+         "  this is 2 observations wearing a disguise, not 120. No accuracy\n"
+         "  figure is drawn anywhere in this document for that reason.")
 
     # ------------------------------------------------------- 7. the timeline
-    print("\n\n7. SESSION TIMELINE\n")
+    heading("\n\n7. SESSION TIMELINE\n")
     long_sids = [s for s in order if meta[s]["span"] > 300]
     if long_sids:
         fig, axes = plt.subplots(len(long_sids), 1,
@@ -355,12 +403,92 @@ def main():
                           loc="lower left", bbox_to_anchor=(0, 1.16))
         axes[-1, 0].set_xlabel("minutes into the session")
         save(fig, "fig_timeline.png")
-        print("  Green lines are thought probes. Blue is time working in another")
-        print("  window; red is frames with no face found.")
+        note("  Green lines are thought probes. Blue is time working in\n"
+             "  another window; red is frames with no face found.")
+
+    if MAKE_PDF and _pdf is not None:
+        # Tables last, so the document opens on the pictures.
+        text_pages(_pdf)
+        _pdf.close()
 
     print("\n" + "=" * 72)
     print(f"  Figures in {FIGS.relative_to(ROOT)}/")
+    if MAKE_PDF:
+        print(f"  PDF      {PDF_OUT.relative_to(ROOT)}")
     print("=" * 72 + "\n")
+
+
+def text_pages(pdf):
+    """Render the captured tables as pages, so the PDF holds the numbers and
+    not only the pictures. Monospace, because the tables are aligned by
+    spaces and a proportional font turns them into porridge."""
+    page, lines = [], 0
+    blocks = list(_captured)
+    while blocks:
+        kind, body = blocks.pop(0)
+        height = body.count("\n") + (3 if kind == "heading" else 2)
+        if lines + height > 62 and page:
+            flush_page(pdf, page)
+            page, lines = [], 0
+        page.append((kind, body))
+        lines += height
+    if page:
+        flush_page(pdf, page)
+
+
+def flush_page(pdf, blocks):
+    fig = plt.figure(figsize=(8.27, 11.69))          # A4 portrait
+    y = 0.95
+    for kind, body in blocks:
+        if kind == "heading":
+            y -= 0.018
+            fig.text(0.08, y, body.strip(), fontsize=11, weight="bold",
+                     family="DejaVu Sans", color=INK, va="top")
+            y -= 0.030
+        elif kind == "table":
+            fig.text(0.08, y, body, fontsize=7.5, family="DejaVu Sans Mono",
+                     color=INK, va="top", linespacing=1.5)
+            y -= 0.0175 * (body.count("\n") + 2)
+        else:
+            fig.text(0.08, y, body, fontsize=8, family="DejaVu Sans",
+                     color=MUTED, va="top", linespacing=1.6)
+            y -= 0.0165 * (body.count("\n") + 2)
+    pdf.savefig(fig, facecolor="white")
+    plt.close(fig)
+
+
+def cover(pdf, sessions, probes, feats):
+    fig = plt.figure(figsize=(8.27, 11.69))
+    fig.text(0.08, 0.90, "FocusGuard", fontsize=30, weight="bold", color=INK)
+    fig.text(0.08, 0.862, "Every table and figure the collected data supports",
+             fontsize=13, color=MUTED)
+    fig.text(0.08, 0.80, f"Generated {__import__('datetime').date.today()}",
+             fontsize=9, color=MUTED)
+    rows = [
+        ("feature rows recorded", f"{len(feats):,}"),
+        ("own-work sessions", f"{len(sessions)}"),
+        ("completed sessions", f"{sum(1 for s in sessions if s['completed'] == '1')}"),
+        ("probe answers", f"{len(probes)}"),
+    ]
+    y = 0.72
+    for label, value in rows:
+        fig.text(0.08, y, label, fontsize=11, color=MUTED)
+        fig.text(0.56, y, value, fontsize=11, weight="bold", color=INK)
+        y -= 0.038
+    fig.text(0.08, 0.50,
+             "Three probe answers, from one participant, are the whole of the\n"
+             "ground truth so far. Nothing here reports a detection accuracy,\n"
+             "a confusion matrix or an ROC curve: those need labelled windows\n"
+             "from several people, and drawing them now would be decoration\n"
+             "rather than evidence.\n\n"
+             "What is here is the instrument. How fast it samples, how\n"
+             "reliably it finds a face, how often it would interrupt, and how\n"
+             "long a participant took to answer a probe. All of it is\n"
+             "measured and reproducible with:\n\n"
+             "    python analyze_all.py --pdf",
+             fontsize=10, color=INK, va="top", linespacing=1.7)
+    pdf.savefig(fig, facecolor="white")
+    plt.close(fig)
 
 
 if __name__ == "__main__":
