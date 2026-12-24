@@ -3,6 +3,11 @@
 
 
 
+
+
+
+
+
 # ISEF abstract — draft
 
 Written 2026-12-10 against the data actually collected. Every figure in
