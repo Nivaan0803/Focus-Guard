@@ -163,26 +163,56 @@ def main():
             (vis if a["task_tab_active"] == "1.0000" else hid).append(gap)
 
     rows = []
-    for name, g in (("window in front", vis), ("working elsewhere", hid)):
+    for name, g in (("focused", vis), ("not focused", hid)):
         if not g:
             continue
         s = sorted(g)
         rows.append([name, len(s), f"{statistics.median(s):.0f}",
                      f"{s[int(.9*(len(s)-1))]:.0f}", f"{max(s):.0f}"])
     table(["State", "Intervals", "Median ms", "p90 ms", "Max ms"], rows)
-    print("\n  90 ms is the design target. 1,000 ms is the browser throttling a")
-    print("  backgrounded page, not a fault in the software.")
+    print("\n  90 ms is the design target. The second peak at 1,000 ms is the")
+    print("  browser throttling a BACKGROUNDED page, not a fault. Note that")
+    print("  'not focused' is not the same as hidden: a window sitting beside")
+    print("  the participant's work is unfocused but visible, and still samples")
+    print("  at full rate - which is why that row's median is near 90 ms and its")
+    print("  p90 is near 1,000.")
 
-    fig, ax = plt.subplots(figsize=(6.4, 3.2))
-    bins = [0, 50, 75, 100, 150, 200, 300, 500, 750, 1100, 1500]
-    ax.hist([vis, hid], bins=bins, color=[BLUE, AMBER], rwidth=0.9,
-            label=["window in front", "working elsewhere"])
-    ax.set_xscale("log")
-    ax.set_xticks([50, 100, 200, 500, 1000])
-    ax.set_xticklabels(["50", "100", "200", "500", "1000"])
-    ax.legend(frameon=False, loc="upper center")
+    # Counted into log-spaced bins by hand and drawn as grouped bars.
+    # ax.hist with a log x-axis and a bin starting at 0 draws that first bin
+    # from log(0), which is minus infinity: it came out as a bar running off
+    # the left edge of the plot.
+    fig, ax = plt.subplots(figsize=(6.8, 3.4))
+    edges = [30, 55, 78, 110, 155, 220, 310, 440, 620, 880, 1250]
+    def counts(g):
+        out = [0] * (len(edges) - 1)
+        for v in g:
+            for i in range(len(edges) - 1):
+                if edges[i] <= v < edges[i + 1]:
+                    out[i] += 1
+                    break
+        return out
+    cv, ch = counts(vis), counts(hid)
+    xs = list(range(len(cv)))
+    ax.bar([x - 0.2 for x in xs], cv, width=0.38, color=BLUE,
+           label="study window focused")
+    ax.bar([x + 0.2 for x in xs], ch, width=0.38, color=AMBER,
+           label="not focused")
+    ax.set_xticks(xs)
+    ax.set_xticklabels([f"{edges[i]}" for i in xs], fontsize=8)
+    ax.legend(frameon=False, loc="upper left", bbox_to_anchor=(0, 1.02))
+    # Arrows point at the actual bar tops. Pointing at a fraction of the
+    # tallest bar put the second one in empty space above a shorter one.
+    peak_v = max(range(len(cv)), key=lambda i: cv[i])
+    peak_h = len(ch) - 1
+    ax.annotate("design target\n90 ms", xy=(peak_v - 0.2, cv[peak_v]),
+                xytext=(peak_v + 1.0, cv[peak_v] * 1.9), fontsize=8, color=BLUE,
+                ha="left", arrowprops=dict(arrowstyle="->", color=BLUE, lw=1))
+    ax.annotate("browser throttles a\nbackgrounded page",
+                xy=(peak_h + 0.2, ch[peak_h]),
+                xytext=(peak_h - 1.1, ch[peak_h] * 1.28), fontsize=8, color=AMBER,
+                ha="right", arrowprops=dict(arrowstyle="->", color=AMBER, lw=1))
     style(ax, "How often the camera is sampled",
-          "milliseconds between samples (log scale)", "samples")
+          "milliseconds between samples (bin lower edge)", "samples")
     save(fig, "fig_sampling.png")
 
     # ---------------------------------------------------- 3. signal quality
@@ -232,8 +262,8 @@ def main():
     fig, ax = plt.subplots(figsize=(6.4, 3.0))
     ax.bar(range(len(lat)), lat, color=cols, width=0.5)
     ax.axhline(180, color=RED, linewidth=1.2, linestyle="--")
-    ax.text(len(lat) - 0.4, 190, "staleness cutoff (180 s)", color=RED,
-            fontsize=8, ha="right")
+    ax.text(-0.42, 188, "staleness cutoff (180 s)", color=RED,
+            fontsize=8, ha="left")
     for i, v in enumerate(lat):
         ax.text(i, v + 8, f"{v:.1f}s", ha="center", fontsize=8, weight="bold")
     ax.set_xticks(range(len(lat)))
@@ -266,7 +296,10 @@ def main():
         for b, v in zip(bars, rates):
             ax.text(b.get_x() + b.get_width() / 2, v + 1.5, f"{v:.0f}/hr",
                     ha="center", fontsize=9, weight="bold")
-        ax.set_ylim(0, max(rates) * 1.3)
+        ax.axhline(60, color=INK, linewidth=1, linestyle=":")
+        ax.text(len(rates) - 0.5, 61.5, "one every minute", fontsize=8,
+                color=INK, ha="right")
+        ax.set_ylim(0, max(rates) * 1.35)
         style(ax, "Alerts the detector would raise, per hour", None, "alerts per hour")
         save(fig, "fig_alert_rate.png")
 
@@ -300,7 +333,7 @@ def main():
             t = [num(r["elapsed"]) / 60 for r in live]
             away = [0 if r["task_tab_active"] == "1.0000" else 1 for r in live]
             ax.fill_between(t, 0, away, step="mid", color=BLUE, alpha=.25,
-                            linewidth=0, label="working elsewhere")
+                            linewidth=0, label="study window not focused")
             face = [0 if r["face_visible"] == "1.0000" else 1 for r in live]
             ax.fill_between(t, 0, face, step="mid", color=RED, alpha=.5,
                             linewidth=0, label="no face found")
@@ -316,9 +349,10 @@ def main():
                           va="center", fontsize=8)
             ax.grid(axis="x", color=GRID, linewidth=0.7)
             ax.set_axisbelow(True)
-        axes[0, 0].set_title("What happened during each session", loc="left", pad=14)
+        fig.suptitle("What happened during each session", x=0.125, ha="left",
+                     fontsize=10, fontweight="bold", y=1.04)
         axes[0, 0].legend(frameon=False, fontsize=8, ncol=2,
-                          loc="lower left", bbox_to_anchor=(0, 1.15))
+                          loc="lower left", bbox_to_anchor=(0, 1.16))
         axes[-1, 0].set_xlabel("minutes into the session")
         save(fig, "fig_timeline.png")
         print("  Green lines are thought probes. Blue is time working in another")
