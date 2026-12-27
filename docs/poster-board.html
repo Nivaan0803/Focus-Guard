@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FocusGuard board</title>
+<style>
+  @page { size: 1600px 1200px; margin: 0; }
+  :root { --ink:#1b1f23; --muted:#5b636b; --rule:#cfd5dc; --blue:#2f6f9f; --green:#3f7d4e; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 1600px; height: 1200px; overflow: hidden; background: #fff; color: var(--ink);
+    font: 15px/1.4 "Segoe UI", system-ui, sans-serif; }
+  .board { width: 1600px; height: 1200px; padding: 26px; display: flex; flex-direction: column; gap: 16px; }
+  .title { background: var(--ink); color: #fff; padding: 18px 26px; text-align: center; }
+  .title h1 { font-size: 38px; line-height: 1.2; }
+  .title p { font-size: 17px; opacity: .85; margin-top: 4px; }
+  .columns { flex: 1 1 0; height: 0; min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: 370px 1fr 440px; gap: 16px; }
+  .panel { border: 2px solid var(--rule); border-top: 7px solid var(--blue); padding: 14px 16px;
+    display: flex; flex-direction: column; gap: 8px; min-height: 0; overflow: hidden; }
+  h2 { font-size: 22px; color: var(--blue); }
+  h3 { font-size: 17px; margin-top: 6px; }
+  ul { padding-left: 20px; }
+  li { margin-bottom: 3px; }
+  .pipeline { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .pipeline span { border: 2px solid var(--ink); padding: 5px 9px; font-weight: 600; }
+  .pipeline i { font-style: normal; color: var(--muted); }
+  .fig img { display: block; width: 100%; object-fit: contain; }
+  .fig figcaption { font-size: 12.5px; color: var(--muted); }
+  .tree { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  .tree img { flex: 1; min-height: 0; }
+  .sessions { display: grid; grid-template-columns: repeat(3,1fr); gap: 8px; }
+  .sessions div { border: 2px solid var(--rule); text-align: center; padding: 6px; }
+  .sessions b { display: block; font-size: 24px; }
+  .sessions small { color: var(--muted); font-size: 12px; }
+  .results img { height: 153px; }
+  .empty { border: 2px dashed var(--muted); color: var(--muted); padding: 9px; font-style: italic; }
+  .tag { display: none; }
+  .ask { border: 2px solid var(--blue); background: #eef4f9; padding: 8px 10px; }
+  .slot { display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center; flex: 1 1 0; min-height: 80px; }
+  .slot.big { flex-grow: 1.5; }
+  .slot span { font-size: 12.5px; }
+  .footer { flex: none; font-size: 12px; color: var(--muted); text-align: center; }
+</style>
+</head>
+<body>
+<div class="board">
+
+  <header class="title">
+    <h1>FocusGuard: Detecting Distraction from a Webcam During Real, Self-Directed Work</h1>
+    <p>Instrument validation and a working system. Recorded data, measured results, and what is still waiting on participants.</p>
+  </header>
+
+  <div class="columns">
+
+    <!-- LEFT: the problem and the approach -->
+    <section class="panel" aria-labelledby="left">
+      <div class="ask">
+        <p><b>Question:</b> Can a webcam tell when someone loses focus during their own real work?</p>
+        <p><b>Hypothesis:</b> A trained classifier will match probe answers better (higher balanced accuracy) than always guessing &ldquo;on task&rdquo;.</p>
+      </div>
+      <h2 id="left">The problem</h2>
+      <p>Webcam attention systems are usually tested in a lab, on an artificial task where the participant is asked to act distracted. That tells you little about the drift that happens during real work.</p>
+      <h3>What FocusGuard does differently</h3>
+      <ul>
+        <li>Participants work on something they actually need to finish, in their own applications.</li>
+        <li>They are told plainly not to try to look focused.</li>
+        <li>Ground truth comes from short thought probes that ask where attention just was.</li>
+      </ul>
+      <h3>Privacy</h3>
+      <p>Each video frame becomes a set of measurements, then is discarded at once. No video is stored or sent. The screen is never captured.</p>
+      <h3>Three session types</h3>
+      <p><b>Alerts on</b>, <b>silent recording</b> and <b>no camera</b> (control). Comparing them separates detecting distraction from whether telling someone helps.</p>
+    <h3>Limitations</h3>
+      <ul>
+        <li>Three probe answers so far, from one participant.</li>
+        <li>Labels come from self-report, which people do imperfectly.</li>
+        <li>Mind-wandering can happen while looking straight at the screen.</li>
+        <li>In one pilot session, missed faces clustered late.</li>
+      </ul>
+    </section>
+
+    <!-- CENTRE: the system -->
+    <section class="panel" aria-labelledby="centre">
+      <h2 id="centre">How it works</h2>
+      <div class="pipeline" aria-label="Pipeline">
+        <span>Frame</span><i>&rarr;</i>
+        <span>MediaPipe Face Landmarker</span><i>&rarr;</i>
+        <span>12 features</span><i>&rarr;</i>
+        <span>Decision list</span><i>&rarr;</i>
+        <span>Smoothed score</span><i>&rarr;</i>
+        <span>Alert</span>
+      </div>
+      <p>The face model returns 478 landmarks and a head-pose matrix. Pose and iris offset are measured against a neutral position taken at calibration. Five computer-activity measures complete a twelve-feature vector. A phone detector (EfficientDet-Lite0) runs on every fourth frame.</p>
+      <p>An ordered heuristic decision list scores the vector. An asymmetric exponential filter smooths the score, so one bad frame cannot set off an alert. Probes label the preceding minute; those labels are what a decision-tree classifier will be trained on.</p>
+      <figure class="fig tree">
+        <img src="figures/heuristic_tree.png" alt="The heuristic decision list as a flowchart">
+        <figcaption>The decision list, one rule at a time.</figcaption>
+      </figure>
+      <h3>Engineering changes that mattered</h3>
+      <ul>
+        <li>A timing shortcut discarded all 52 trials of one session. Fixed by checking whether each digit actually reached the screen.</li>
+        <li>A chime-only probe went unnoticed for 270 seconds. Replaced with a desktop notification.</li>
+        <li>Results uploaded only at the end, so a session stopped early left nothing. Now uploaded every two minutes.</li>
+        <li>A laptop sleep was charged as distraction. Sleep is now detected and excluded.</li>
+      </ul>
+    </section>
+
+    <!-- RIGHT: results -->
+    <section class="panel results" aria-labelledby="right">
+      <h2 id="right">Results</h2>
+
+      <h3>Main test: who matches the probe answers?</h3>
+      <div class="empty slot big">Graph of balanced accuracy: decision rules vs. trained classifier vs. always guessing &ldquo;on task&rdquo;<br><span>n = ___ people, ___ probe answers</span></div>
+      <h3>What it got right and wrong</h3>
+      <div class="empty slot big">Confusion matrix, on task vs. mind wandering<br><span>n = ___ probe answers</span></div>
+      <h3>Testing on new people</h3>
+      <div class="empty slot">Accuracy for each person, trained on everyone else<br><span>n = ___ people</span></div>
+      <h3>Instrument validation <span class="tag ok">measured</span></h3>
+      <div class="sessions">
+        <div><b>7,653</b><small>feature rows</small></div>
+        <div><b>90 ms</b><small>median sample interval</small></div>
+        <div><b>92&ndash;94%</b><small>frames with a face</small></div>
+      </div>
+      <figure class="fig">
+        <img src="figures/poster/fig_probe_latency.png" alt="Probe answer latency, chime versus notification">
+        <figcaption>Pilot, 3 probes: chime only took 270 s; with a desktop notification, 5 s and 144 s.</figcaption>
+      </figure>
+    </section>
+
+  </div>
+
+  <footer class="footer">
+    Figures and tables regenerate with <code>python analyze_all.py --poster</code>. Participant data is de-identified; sessions are referred to by code only.
+  </footer>
+
+</div>
+</body>
+</html>
