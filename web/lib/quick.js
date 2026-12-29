@@ -1,10 +1,12 @@
-/* The ?quick=1 link: one link for everyone, 10 minutes, recording only.
+/* The default session: 10 minutes, recording only.
  *
- * Adults get the one-box consent. Under-18s need ?quick=1&consent=full, which
- * keeps the signature and parent signature. */
+ * Adults get the one-box consent. Under-18s press "I'm under 18", which keeps
+ * the signature and the parent's signature. */
 const params = new URLSearchParams(typeof location === "undefined" ? "" : location.search);
 
-export const QUICK = params.get("quick") === "1";
+// Every link, including ones already sent out, opens the 10-minute session.
+// ?quick=0 brings back the longer protocol.
+export const QUICK = params.get("quick") !== "0";
 export const SHORT_CONSENT = params.get("consent") === "short"
   || (QUICK && params.get("consent") !== "full");
 export const QUICK_MINUTES = 10;
