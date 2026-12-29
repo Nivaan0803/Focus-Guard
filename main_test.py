@@ -38,7 +38,7 @@ HERE = Path(__file__).resolve().parent
 DATA_DIR = HERE / "study" / "by_person"
 OUT_DIR = HERE / "study" / "main_test"
 
-PILOT_CODES = ("PRACTICE", "T1", "T3", "P01", "P08")
+PILOT_CODES = ("T1", "T3", "T9", "P01", "P08")
 FEATURES = ("calibrated", "face_visible", "head_pitch", "head_yaw",
             "iris_delta", "eye_openness", "phone_present")
 # How far from neutral matters, not which side.

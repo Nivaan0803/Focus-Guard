@@ -297,8 +297,8 @@ function shortTemplate(cfg) {
         <label for="adult">I am ${esc(age)} or older, I have read the information
           above, and I agree to take part.</label>
       </div>
-      <p class="small muted">Under ${esc(age)}? Do not use this link. Ask the
-        researcher for the full form, which a parent or guardian also signs.</p>
+      <p class="small">Under ${esc(age)}? A parent has to sign too:
+        <button type="button" id="minor">I'm under ${esc(age)}</button></p>
       <div class="row">
         <button type="button" id="agree" class="primary" disabled>I agree &mdash; begin</button>
         <button type="button" id="decline">No thanks</button>
@@ -357,6 +357,13 @@ export function gate(container, { onDecline } = {}) {
         const adult = container.querySelector("#adult");
         const button = container.querySelector("#agree");
         id.value = presetCode;
+        // under-18s get the signed form, with the parent's box already open
+        container.querySelector("#minor").addEventListener("click", () => {
+          const url = new URL(location.href);
+          url.searchParams.set("consent", "full");
+          url.searchParams.set("minor", "1");
+          location.replace(url);
+        });
         const check = () => {
           button.disabled = !(adult.checked && ID_PATTERN.test(id.value.trim().toUpperCase()));
         };
@@ -398,6 +405,12 @@ export function gate(container, { onDecline } = {}) {
       const pid = $("#pid");
       if (presetCode) pid.value = presetCode;
       const age = $("#age");
+      if (new URLSearchParams(location.search).get("minor") === "1") age.value = "yes";
+      // the quick link makes up the code, so there is nothing to type
+      if (QUICK) {
+        pid.style.display = "none";
+        container.querySelector('label[for="pid"]').style.display = "none";
+      }
       const sname = $("#sname");
       const pname = $("#pname");
       const agree = $("#agree");

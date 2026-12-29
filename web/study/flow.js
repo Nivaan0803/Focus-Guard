@@ -1425,11 +1425,11 @@ async function done(session, result, selfRating) {
   // The short-consent link saves no PDF, so there is nothing to ask for.
   const consentReturn = SHORT_CONSENT ? "" : `
     <div class="card">
-      <p class="small">Please email your signed consent form
+      <p><strong>Last step:</strong> email your signed form
          ${pdfName ? `(<span class="mono">${esc(pdfName)}</span>, in Downloads)` : "(in Downloads)"}
          to ${mailto
            ? `<a href="${esc(mailto)}">${esc(contact)}</a>`
-           : "the researcher"}.</p>
+           : "the researcher"}. Attach the file before sending.</p>
     </div>`;
 
   // "N correct out of M" is meaningless for a vigilance task, where the whole
