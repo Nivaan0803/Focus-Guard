@@ -27,7 +27,7 @@ const esc = (v) => String(v).replace(/[&<>"']/g, (c) => (
 const ALERT_BOX = `
   <p role="note" style="background:#ffe566;color:#111;border:3px solid #d97706;border-radius:10px;
      padding:14px 16px;font-size:19px;font-weight:700;text-align:center;margin:16px 0">
-    &#128276; You will hear a chime and get a notification.<br>
+    &#128276; Every few minutes you will hear a beep.<br>
     Come back to this tab and answer the question.
   </p>`;
 
