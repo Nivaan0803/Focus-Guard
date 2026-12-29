@@ -90,15 +90,17 @@ def majority(row_says_distracted):
 
 def train(people):
     X, y, weight = [], [], []
+    # Balance the two answers by probe, not by row: windows differ in length.
+    probes = Counter(label for windows in people.values() for label, _ in windows)
     for windows in people.values():
         for label, window in windows:
             X += matrix_of(window)
             y += [label] * len(window)
-            weight += [1.0 / len(window)] * len(window)  # each probe counts once
+            weight += [1.0 / (len(window) * probes[label])] * len(window)
     if len(set(y)) < 2:
         return None
     tree = DecisionTreeClassifier(max_depth=3, min_weight_fraction_leaf=0.05,
-                                  class_weight="balanced", random_state=0)
+                                  random_state=0)
     return tree.fit(X, y, sample_weight=weight)
 
 
