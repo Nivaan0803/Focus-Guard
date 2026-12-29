@@ -93,6 +93,11 @@
   #cam { position: fixed; right: 12px; bottom: 12px; width: 150px; border-radius: 10px;
          border: 1px solid var(--line); transform: scaleX(-1); z-index: 5; background: #000; }
   #cam.hidden { display: none; }
+  #focuslight { position: fixed; right: 12px; width: 150px; z-index: 5; padding: 3px 0; border-radius: 8px;
+                font-size: 13px; font-weight: 700; text-align: center; }
+  #focuslight.good { background: #2e9e44; color: #fff; }
+  #focuslight.warn { background: #ffd43b; color: #111; }
+  #focuslight.bad  { background: #d63a2f; color: #fff; }
   .stack { display: grid; gap: 10px; }
 </style>
 </head>
@@ -103,6 +108,7 @@
   </div>
 </main>
 <video id="cam" class="hidden" playsinline muted aria-label="Your webcam preview"></video>
+<div id="focuslight" hidden></div>
 <canvas id="work" class="hidden" aria-hidden="true" style="display:none"></canvas>
 <script type="module" src="study/flow.js"></script>
 </body>

@@ -88,7 +88,7 @@ export function isCategory(value) {
 export function summarize(category) {
   return {
     task_type: TASK_TYPE,
-    task_version: TASK_VERSION,
+    task_version: `${TASK_VERSION}+light`,
     work_category: isCategory(category) ? category : null,
   };
 }

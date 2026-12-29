@@ -489,12 +489,28 @@ class Detector {
       state, reason, fired,
       score: this.score.score,
       banner: this.score.bannerState(t, { taskTabActive: onTask }),
+      // Face and phone only: in own work, being in another window is the job.
+      light: this.score.bannerState(t, { taskTabActive: true }),
       calibrated: this.calibration.calibrated,
     };
   }
 }
 
 /* ------------------------------------------------------------ calibrate -- */
+
+/* The small green / yellow / red label above the camera preview. Sessions
+ * that show it are marked "+light" in task_version, because seeing a verdict
+ * can change how someone behaves. */
+const LIGHTS = { good: "Focused", warn: "Drifting", bad: "Distracted" };
+function showLight(state) {
+  const el = document.getElementById("focuslight");
+  const cam = document.getElementById("cam");
+  el.hidden = !LIGHTS[state] || !cam.offsetHeight;
+  if (el.hidden) return;
+  el.className = state;
+  el.textContent = LIGHTS[state];
+  el.style.bottom = `${cam.offsetHeight + 16}px`;
+}
 
 function calibrate(detector) {
   return new Promise((resolve) => {
@@ -865,6 +881,8 @@ function task(session, detector, taskModule, resume = null) {
       // does stop the detector - see startBreak.
       const snap = detector.tick(tickLabel);
       if (!snap) return;
+      // hidden while a question is up, so it cannot suggest the answer
+      showLight(probing ? null : snap.light);
       // showVerdict is true in the "alerts" condition only, and a card that is
       // up must not be talked over.
       if (snap.fired && showVerdict && !probing) {
@@ -890,6 +908,7 @@ function task(session, detector, taskModule, resume = null) {
       onBreak = true;
       breaksTaken += 1;
       breakStartedAt = now();
+      showLight(null);
 
       clearInterval(pollTimer); pollTimer = null;
       clearInterval(tickTimer); tickTimer = null;
@@ -1045,6 +1064,7 @@ function task(session, detector, taskModule, resume = null) {
       const meterWas = meterEl.parentElement.style.visibility;
       bannerEl.style.visibility = "hidden";
       tipEl.classList.add("hidden");
+      showLight(null);
       meterEl.parentElement.style.visibility = "hidden";
 
       taskRoot.hidden = true;
@@ -1673,6 +1693,7 @@ async function main() {
 
   const result = await task(session, detector, taskModule, resume);
   if (detector) detector.stop();
+  showLight(null);
   const selfRating = await rating();
   await done(session, result, selfRating);
 }
