@@ -517,6 +517,7 @@ function calibrate(detector) {
     const finish = () => { clearInterval(timer); resolve(); };
 
     begin.addEventListener("click", () => {
+      askNotificationPermission().catch(() => {});
       begin.disabled = true;
       skip.disabled = true;
       detector.calibration.request(10);
@@ -599,7 +600,7 @@ function task(session, detector, taskModule, resume = null) {
           <span id="meter"></span>
         </div>
         <p id="clock"></p>
-        <div class="row" id="controls" style="justify-content:center;margin-top:18px">
+        <div class="row" id="controls" style="justify-content:center;margin-top:18px;display:none">
           <button id="pause">Take a break</button>
           <button id="endnow">I'm finished</button>
         </div>
@@ -639,9 +640,13 @@ function task(session, detector, taskModule, resume = null) {
     /* How many feature rows the server already holds for this session id.
      * Row numbering continues from here so the two halves do not collide on
      * the unique index - and do not overwrite each other either. */
-    const seqBase = resume ? resume.seqBase : 0;
+    const seqBase = resume ? resume.seqBase + 100000 : 0;
     /* Task time already served, subtracted from the clock below. */
     const alreadyDone = resume ? resume.taskElapsed : 0;
+    /* Pauses from before a reload are already left out of alreadyDone, so only
+     * this run's pauses may be subtracted from this run's clock. */
+    const priorProbeSeconds = resume ? resume.probeSeconds || 0 : 0;
+    const priorBreakSeconds = resume ? resume.breakSeconds || 0 : 0;
     let wasForeground = true;
     /* Breaks. Counted and timed separately from probe pauses, because they
      * mean opposite things: a probe is the study interrupting the
@@ -784,7 +789,8 @@ function task(session, detector, taskModule, resume = null) {
      * already served. One definition, used by the probe schedule, by the
      * resume state and by nothing else. */
     const taskElapsed = () =>
-      alreadyDone + (started === null ? 0 : now() - started - probeSeconds - breakSeconds);
+      alreadyDone + (started === null ? 0 : now() - started
+        - (probeSeconds - priorProbeSeconds) - (breakSeconds - priorBreakSeconds));
 
     /* Written after every acknowledged upload and whenever the clock stops,
      * so a reload picks up from the last point the server agrees with. */
@@ -868,7 +874,7 @@ function task(session, detector, taskModule, resume = null) {
         clearTimeout(tipTimer);
         tipTimer = setTimeout(() => tipEl.classList.add("hidden"), 60000);
       }
-      bannerEl.className = `banner ${snap.banner}`;
+      bannerEl.className = `banner ${snap.banner}${showVerdict ? "" : " hidden"}`;
       bannerEl.textContent = snap.reason && snap.banner !== "good"
         ? snap.reason
         : "Focused";
@@ -973,6 +979,7 @@ function task(session, detector, taskModule, resume = null) {
       breakCard.hidden = true;
       endCard.hidden = true;
       $("#controls").hidden = true;
+      $("#controls").style.display = "none";
       $("#controlnote").hidden = true;
       if (keepalive) { keepalive.release(); keepalive = null; }
       active.stop();
@@ -997,6 +1004,7 @@ function task(session, detector, taskModule, resume = null) {
         // Where the final upload should start from, so rows already stored
         // by the progress posts are not sent a second time.
         seqSent: sentSeq,
+        seqBase,
         alerts: detector ? detector.score.alerts : 0,
         phoneDetectorOk: detector
           ? Boolean(detector.phoneDetectorOk)
@@ -1023,7 +1031,7 @@ function task(session, detector, taskModule, resume = null) {
       pollTimer = null;
 
       const openedAt = now();
-      const elapsed = openedAt - started - probeSeconds;
+      const elapsed = alreadyDone + openedAt - started - (probeSeconds - priorProbeSeconds);
       const trialsBefore = active.trials.length;
 
       active.suspend();
@@ -1147,7 +1155,11 @@ function task(session, detector, taskModule, resume = null) {
        * work in total across both halves, not `minutes` in each. */
       ends = started + session.minutes * 60 - alreadyDone;
       lastPoll = started;
-      if (detector) detector.t0 = started;
+      if (detector) {
+        detector.t0 = started - alreadyDone - priorProbeSeconds - priorBreakSeconds;
+      }
+      // a session with no camera has no calibration step to ask from
+      askNotificationPermission().catch(() => {});
 
       // Seeded separately from the task's own stream, so probe timing cannot
       // correlate with which digits a participant happened to see.
@@ -1160,6 +1172,8 @@ function task(session, detector, taskModule, resume = null) {
       );
 
       active.start(started);
+      $("#controls").style.display = "";
+      saveState(); // so a reload can resume even with no camera or probes yet
       pollTimer = setInterval(poll, POLL_MS);
       // Only worth running when there is a detector; without one there are no
       // feature rows and the final post carries everything there is.
@@ -1374,7 +1388,7 @@ async function done(session, result, selfRating) {
      * rejects duplicates - but an hour of rows re-uploaded at the moment the
      * participant is waiting on a "thank you" screen is the worst possible
      * time to do it, and on a slow connection it is how the final post fails. */
-    seq_offset: result.seqSent || 0,
+    seq_offset: (result.seqBase || 0) + (result.seqSent || 0),
     features: (result.rows || []).slice(result.seqSent || 0),
     trials: trialRows,
     probes: probeRows,
@@ -1577,6 +1591,11 @@ async function main() {
 
   /* A resumed session skips consent and setup: both were done, and asking
    * again would record a second consent receipt for one sitting. */
+  const linkParams = new URLSearchParams(location.search);
+  const linkCondition = linkParams.get("condition");
+  const linkMinutes = Math.max(1, Math.min(120,
+    Number(linkParams.get("minutes")) || taskModule?.DEFAULT_MINUTES || DEFAULT_MINUTES));
+
   const receipt = resume
     ? { participant: resume.participant }
     : await gate(app);
@@ -1588,7 +1607,12 @@ async function main() {
       ? { participant: receipt.participant, condition: "label_only",
           minutes: QUICK_MINUTES,
           id: `${receipt.participant}-label_only-${Date.now()}` }
-      : await setup(receipt, taskModule);
+      // A link that names the session type has nothing left to ask.
+      : CONDITIONS.includes(linkCondition)
+        ? { participant: receipt.participant, condition: linkCondition,
+            minutes: linkMinutes,
+            id: `${receipt.participant}-${linkCondition}-${Date.now()}` }
+        : await setup(receipt, taskModule);
   session.taskType = taskModule.TASK_TYPE;
 
   /* Not awaited. It creates the session row so that a participant who stops

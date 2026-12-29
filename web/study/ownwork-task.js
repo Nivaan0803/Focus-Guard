@@ -12,7 +12,6 @@ import {
   CATEGORIES, isCategory, summarize,
   TASK_TYPE, TASK_VERSION, DEFAULT_MINUTES, PROBE_OPTIONS, DETECTOR_SIGNALS,
 } from "./ownwork.js";
-import { QUICK } from "../lib/quick.js";
 
 export { TASK_TYPE, TASK_VERSION, DEFAULT_MINUTES, PROBE_OPTIONS, DETECTOR_SIGNALS };
 
@@ -75,13 +74,13 @@ export function createTask({ root, participant, condition, minutes, onBegin }) {
   let category = "";
   let begun = false;
 
-  // Quick link: nothing to choose, one press to start.
-  if (QUICK) {
-    category = "other";
-    select.value = category;
-    startBtn.disabled = false;
-    hint.textContent = "";
-  }
+  // Nothing to choose: one press starts. The dropdown's own CSS would beat
+  // the hidden attribute, so its box is removed from layout directly.
+  category = "other";
+  select.value = category;
+  select.closest(".stack").style.display = "none";
+  startBtn.disabled = false;
+  hint.textContent = "";
 
   select.addEventListener("change", () => {
     category = select.value;

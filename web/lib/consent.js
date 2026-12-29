@@ -143,6 +143,16 @@ async function loadConfig() {
  * costs no extra request after the gate has already loaded it. */
 export { loadConfig as consentConfig };
 
+function brief() {
+  return `
+      <ul>
+        <li>Do your own work with this page visible. Your webcam is used.</li>
+        <li>When it chimes, answer right away. Be honest.</li>
+        <li>Video stays on your computer. Only numbers and answers are sent.</li>
+        <li>Voluntary: stop any time.</li>
+      </ul>`;
+}
+
 function template(cfg) {
   const summary = cfg.summary.map((s) => `<li>${esc(s)}</li>`).join("");
   const statements = cfg.statements
@@ -181,22 +191,20 @@ function template(cfg) {
     <p class="small muted">Student researcher: ${esc(cfg.researcher || "")}</p>
 
     <div class="card">
-      <h3>What this involves</h3>
-      <ul>${summary}</ul>
-      ${contact}
+      ${brief()}
+      <details>
+        <summary>Full details (risks, privacy, contact)</summary>
+        <ul>${summary}</ul>
+        ${contact}
+      </details>
     </div>
 
     ${pdfBlock}
 
     <div class="card">
-      <h3>Your details</h3>
       <label for="pid">Participant code</label>
       <input id="pid" type="text" inputmode="latin" autocomplete="off"
-             placeholder="P01" maxlength="7" aria-describedby="pidhelp">
-      <p class="small muted" id="pidhelp" style="margin:6px 0 0">
-        The anonymous code you were given, like <span class="mono">P01</span>.
-        Never your name.
-      </p>
+             placeholder="P01" maxlength="7">
 
       <div style="margin-top:16px">
         <label for="age">Are you under ${esc(cfg.minorAgeThreshold)}?</label>
@@ -275,8 +283,11 @@ function shortTemplate(cfg) {
       Adult sponsor: ${esc(cfg.sponsor || "")}.
       Questions: ${esc(cfg.contactEmail || "")}</p>
     <div class="card">
-      <h3>What this involves</h3>
-      <ul>${summary}</ul>
+      ${brief()}
+      <details>
+        <summary>Full details (risks, privacy, contact)</summary>
+        <ul>${summary}</ul>
+      </details>
     </div>
     <div class="card">
       <label for="pid" ${QUICK ? "hidden" : ""}>Participant code</label>

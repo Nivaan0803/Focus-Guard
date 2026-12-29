@@ -32,7 +32,23 @@ export function pendingCount() {
   return readQueue().length;
 }
 
+/* Vercel refuses bodies over 4.5 MB, so a long backlog of rows goes up in
+ * pieces: the early ones as progress posts, the last one as the payload itself. */
+const POST_ROWS = 5000;
+
 async function post(payload) {
+  const rows = payload.features || [];
+  if (rows.length <= POST_ROWS) return postOne(payload);
+  const start = payload.seq_offset || 0;
+  let i = 0;
+  for (; rows.length - i > POST_ROWS; i += POST_ROWS) {
+    await postOne({ ...payload, phase: "progress", stage: "running", probes: [], trials: [],
+                    seq_offset: start + i, features: rows.slice(i, i + POST_ROWS) });
+  }
+  return postOne({ ...payload, seq_offset: start + i, features: rows.slice(i) });
+}
+
+async function postOne(payload) {
   const res = await fetch("/api/submit", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -157,6 +173,10 @@ export function featureRowFor(elapsed, features, label) {
   const row = { elapsed: elapsed.toFixed(2), label };
   for (const name of FEATURE_COLUMNS.slice(1, -1)) {
     row[name] = Number(features[name] ?? 0).toFixed(4);
+  }
+  // uploaded with the row, but left out of the CSVs by FEATURE_COLUMNS
+  for (const name of FEATURE_EXTRA) {
+    if (Number.isFinite(features[name])) row[name] = features[name].toFixed(4);
   }
   return row;
 }

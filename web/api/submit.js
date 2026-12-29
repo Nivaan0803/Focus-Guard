@@ -239,12 +239,14 @@ export default async function handler(req, res) {
         /* These three keep moving on every post: a session abandoned halfway
          * should still report how long the participant was away and how many
          * probes they got through. */
-        seconds_away    = EXCLUDED.seconds_away,
-        times_left      = EXCLUDED.times_left,
-        probes_shown    = EXCLUDED.probes_shown,
-        probes_answered = EXCLUDED.probes_answered,
-        mw_rate         = EXCLUDED.mw_rate,
-        alerts          = EXCLUDED.alerts,
+        /* Never downwards: a stage report or a closing-page post carries
+         * zeroes or nothing for counts it does not know. */
+        seconds_away    = GREATEST(sessions.seconds_away, EXCLUDED.seconds_away),
+        times_left      = GREATEST(sessions.times_left, EXCLUDED.times_left),
+        probes_shown    = GREATEST(sessions.probes_shown, EXCLUDED.probes_shown),
+        probes_answered = GREATEST(sessions.probes_answered, EXCLUDED.probes_answered),
+        mw_rate         = COALESCE(EXCLUDED.mw_rate, sessions.mw_rate),
+        alerts          = COALESCE(EXCLUDED.alerts, sessions.alerts),
         work_category   = COALESCE(EXCLUDED.work_category, sessions.work_category),
         /* Once true, always true - a stale progress post cannot un-finish a
          * session that completed. */

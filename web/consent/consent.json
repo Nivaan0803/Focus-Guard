@@ -1,5 +1,5 @@
 {
-  "version": "isef-v9-2026-12-28",
+  "version": "isef-v10-2026-12-28",
   "title": "Consent to take part in this study",
   "pdf": "consent/isef-informed-consent-v2.pdf",
   "pdfPresent": false,
@@ -32,8 +32,6 @@
     "Taking part is voluntary. You can stop at any time, with no consequences."
   ],
   "statements": [
-    "I have read and understand the information above.",
-    "I know taking part is voluntary and I can stop at any time.",
-    "I agree to take part, or give permission for my child to take part."
+    "I have read this, I know I can stop at any time, and I agree to take part (or give permission for my child to)."
   ]
 }
