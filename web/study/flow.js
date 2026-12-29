@@ -16,6 +16,8 @@
  */
 
 import { gate, consentConfig } from "../lib/consent.js";
+import { tipFor } from "../lib/tips.js";
+import { QUICK, SHORT_CONSENT, QUICK_MINUTES, QUICK_PROBES } from "../lib/quick.js";
 import { PROVENANCE } from "../lib/labels.js";
 import { seeded } from "./rng.js";
 import { probeSchedule, askProbe } from "./probes.js";
@@ -504,6 +506,7 @@ function calibrate(detector) {
       </div>
     `);
     const cal = $("#cal"), begin = $("#begin"), skip = $("#skip");
+    skip.hidden = QUICK; // skipping leaves the face data unusable
 
     let timer = null;
     const finish = () => { clearInterval(timer); resolve(); };
@@ -584,6 +587,7 @@ function task(session, detector, taskModule, resume = null) {
     const $ = view(`
       <div id="task">
         <p class="banner ${showVerdict ? "" : "hidden"}" id="banner">Focused</p>
+        <p class="small hidden" id="tip" aria-live="polite"></p>
         <div id="taskroot"></div>
         <div id="proberoot" hidden></div>
         <div class="meter ${showVerdict ? "" : "hidden"}" style="max-width:320px;margin:18px auto 0">
@@ -617,6 +621,8 @@ function task(session, detector, taskModule, resume = null) {
 
     const clockEl = $("#clock");
     const bannerEl = $("#banner"), meterEl = $("#meter");
+    const tipEl = $("#tip"), alertTimes = [];
+    let tipTimer = null;
     const taskRoot = $("#taskroot"), probeRoot = $("#proberoot");
 
     let started = null, ends = null, lastPoll = null;
@@ -848,6 +854,15 @@ function task(session, detector, taskModule, resume = null) {
       // does stop the detector - see startBreak.
       const snap = detector.tick(tickLabel);
       if (!snap) return;
+      // showVerdict is true in the "alerts" condition only, and a card that is
+      // up must not be talked over.
+      if (snap.fired && showVerdict && !probing) {
+        alertTimes.push(taskElapsed());
+        tipEl.textContent = tipFor(snap.reason, alertTimes);
+        tipEl.classList.remove("hidden");
+        clearTimeout(tipTimer);
+        tipTimer = setTimeout(() => tipEl.classList.add("hidden"), 60000);
+      }
       bannerEl.className = `banner ${snap.banner}`;
       bannerEl.textContent = snap.reason && snap.banner !== "good"
         ? snap.reason
@@ -1016,6 +1031,7 @@ function task(session, detector, taskModule, resume = null) {
       const bannerWas = bannerEl.style.visibility;
       const meterWas = meterEl.parentElement.style.visibility;
       bannerEl.style.visibility = "hidden";
+      tipEl.classList.add("hidden");
       meterEl.parentElement.style.visibility = "hidden";
 
       taskRoot.hidden = true;
@@ -1135,7 +1151,7 @@ function task(session, detector, taskModule, resume = null) {
         session.minutes,
         // A task may space its probes differently (dataentry asks less often,
         // so the question does not keep reminding people they are watched).
-        taskModule?.PROBE_OPTIONS || {},
+        QUICK ? QUICK_PROBES : taskModule?.PROBE_OPTIONS || {},
       );
 
       active.start(started);
@@ -1379,7 +1395,7 @@ async function done(session, result, selfRating) {
   const pdfName = cfg && cfg.version
     ? `consent_${session.participant}_${cfg.version}.pdf`
     : null;
-  const contact = (cfg && cfg.sponsorContact) || null;
+  const contact = (cfg && cfg.contactEmail) || null;
   // encodeURI, not encodeURIComponent: the latter escapes "@" to "%40", which
   // RFC 6068 does not want in a mailto addr-spec and some clients mishandle.
   const mailto = contact
@@ -1387,7 +1403,8 @@ async function done(session, result, selfRating) {
       + `?subject=${encodeURIComponent(`FocusGuard signed consent - ${session.participant}`)}`
     : null;
 
-  const consentReturn = `
+  // The short-consent link saves no PDF, so there is nothing to ask for.
+  const consentReturn = SHORT_CONSENT ? "" : `
     <div class="card">
       <p class="small">Please email your signed consent form
          ${pdfName ? `(<span class="mono">${esc(pdfName)}</span>, in Downloads)` : "(in Downloads)"}
@@ -1416,6 +1433,8 @@ async function done(session, result, selfRating) {
     <div class="card">
       ${summaryLine}
       <p id="status" class="muted">Sending&hellip;</p>
+      <p>Your code is <strong class="mono">${esc(session.participant)}</strong>. Note it down:
+         you need it to have your data removed.</p>
     </div>
     ${consentReturn}
     <details class="card">
@@ -1559,7 +1578,12 @@ async function main() {
   const session = resume
     ? { participant: resume.participant, condition: resume.condition,
         minutes: resume.minutes, id: resume.id }
-    : await setup(receipt, taskModule);
+    : QUICK
+      // Nothing to choose: recording only, ten minutes.
+      ? { participant: receipt.participant, condition: "label_only",
+          minutes: QUICK_MINUTES,
+          id: `${receipt.participant}-label_only-${Date.now()}` }
+      : await setup(receipt, taskModule);
   session.taskType = taskModule.TASK_TYPE;
 
   /* Not awaited. It creates the session row so that a participant who stops

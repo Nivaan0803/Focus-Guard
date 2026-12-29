@@ -15,7 +15,7 @@ import { readFileSync } from "fs";
 import { fileURLToPath } from "url";
 
 const WEB = fileURLToPath(new URL("../web", import.meta.url));
-const src = readFileSync(`${WEB}/study/flow.js`, "utf8");
+const src = readFileSync(`${WEB}/study/flow.js`, "utf8").replace(/\r\n/g, "\n");
 
 let pass = 0, fail = 0;
 const t = (n, ok, got, want) => {

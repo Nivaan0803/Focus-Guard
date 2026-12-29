@@ -125,7 +125,7 @@ t("the old any-detection-counts rule is gone",
 t("no detection records 0, not null", /\? Number\(top\.categories\[0\]\.score\)\s*\n?\s*: 0;/.test(src));
 
 const exp = readFileSync(`${WEB}/api/export.js`, "utf8");
-t("the raw export carries the score", /const RAW_COLUMNS = \[\.\.\.FEATURE_COLUMNS, "phone_score"\]/.test(exp));
+t("the raw export carries the score", /const RAW_COLUMNS = \[[^\]]*\.\.\.FEATURE_COLUMNS, "phone_score"\]/.test(exp));
 /* The training CSV must keep exactly the 14 columns session_logger.py:18
  * writes, or train_model.py can no longer read desktop and browser data
  * alike. Checked on the send() that emits it, not by where RAW_COLUMNS
@@ -148,7 +148,7 @@ t("...and judged at the end",
 t("the tick skips the detector when it is absent", /if \(this\.phone && this\.tickCount % PHONE_EVERY/.test(src));
 
 const submit = readFileSync(`${WEB}/api/submit.js`, "utf8");
-t("the server stores the score", /\$\{num\(r\.phone_score\)\}/.test(submit));
+t("the server stores the score", /const ROW_NUMBERS = \[[^\]]*"phone_score"/.test(readFileSync(`${WEB}/api/submit.js`, "utf8")));
 t("phone_detector_ok latches false", /phone_detector_ok = sessions\.phone_detector_ok AND/.test(submit));
 
 console.log("");

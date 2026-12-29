@@ -85,7 +85,7 @@ def fetch(base: str, kind: str, token: str, participant: str | None) -> str:
         url += f"&participant={participant}"
     request = urllib.request.Request(url, headers={"Authorization": f"Bearer {token}"})
     try:
-        with urllib.request.urlopen(request, timeout=60) as response:
+        with urllib.request.urlopen(request, timeout=300) as response:
             return response.read().decode("utf-8")
     except urllib.error.HTTPError as err:
         if err.code == 401:

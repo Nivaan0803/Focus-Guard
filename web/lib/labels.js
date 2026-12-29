@@ -122,6 +122,53 @@ export function probeForRow(rowElapsed, sortedProbes, windowSeconds) {
   return null;
 }
 
+/* TWO CLOCKS. A probe's `elapsed` is task time, which stops while a card is
+ * up. A feature row's `elapsed` is time on the detector's clock, which does not.
+ * They drift apart by every second any earlier card waited: in one session a
+ * card left for 529 s put every later answer about 9 minutes too early.
+ *
+ * The rows themselves say when each card was up (label "probe"), so that is
+ * what places a probe. */
+const CARD_GAP_S = 30;        // cards are minutes apart; their rows about 1 s
+const CARD_TOLERANCE_S = 5;   // background tabs sample at about 1 Hz
+
+export function cardSpans(rows) {
+  const spans = [];
+  for (const row of rows) {
+    if (row.label !== PROVENANCE.PROBE) continue;
+    const at = num(row.elapsed);
+    const last = spans[spans.length - 1];
+    if (last && at - last.end <= CARD_GAP_S) last.end = at;
+    else spans.push({ start: at, end: at });
+  }
+  return spans;
+}
+
+/* Move each answered probe onto the row clock. A card is matched in order and
+ * only if it stayed up about as long as the answer took; a probe with no
+ * matching card is dropped rather than guessed. With no probe rows at all
+ * there is nothing to match against, and `elapsed` is used as it stands. */
+export function placeProbes(answered, spans) {
+  if (!spans.length) return answered;
+  const ordered = [...answered].sort(
+    (a, b) => num(a.probe_index ?? a.elapsed) - num(b.probe_index ?? b.elapsed));
+  const placed = [];
+  let next = 0;
+  for (const probe of ordered) {
+    const latency = num(probe.latency_ms) / 1000;
+    for (let i = next; i < spans.length; i += 1) {
+      const { start, end } = spans[i];
+      // Never before the task clock says it could have been.
+      if (start < num(probe.elapsed) - CARD_TOLERANCE_S) continue;
+      if (Number.isFinite(latency) && Math.abs(end - start - latency) > CARD_TOLERANCE_S) continue;
+      placed.push({ ...probe, elapsed: start });
+      next = i + 1;
+      break;
+    }
+  }
+  return placed;
+}
+
 /* rows:   feature rows, each { elapsed, label, ...the 12 features }
  * probes: [{ probe_index, elapsed, response }], unanswered -> response null
  *
@@ -137,9 +184,11 @@ export function deriveLabels(rows, probes, options = {}) {
   const maxLatency = options.maxLatencySeconds ?? DEFAULT_MAX_LATENCY_SECONDS;
 
   let staleProbes = 0;
-  const answered = (probes || [])
+  const spans = cardSpans(rows);
+  const withAnswer = (probes || [])
     .filter((p) => p && p.response)
-    .map((p) => ({ ...p, elapsed: num(p.elapsed) }))
+    .map((p) => ({ ...p, elapsed: num(p.elapsed) }));
+  const answered = placeProbes(withAnswer, spans)
     /* A probe noticed late describes a different moment from the one it
      * labels - see DEFAULT_MAX_LATENCY_SECONDS. Dropping it here rather than
      * in probeForRow matters: probeForRow does not fall through to a later
@@ -173,7 +222,10 @@ export function deriveLabels(rows, probes, options = {}) {
 
   const out = [];
   for (const row of rows) {
-    if (row.label !== PROVENANCE.TASK) {
+    // A second ticker can write "task" rows while a card is still up.
+    const at = num(row.elapsed);
+    if (row.label !== PROVENANCE.TASK
+        || spans.some((s) => at >= s.start && at <= s.end)) {
       counts.skipped_not_task += 1;
       continue;
     }

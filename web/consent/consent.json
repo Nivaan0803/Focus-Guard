@@ -8,9 +8,19 @@
   "studyTitle": "FocusGuard: Detecting Distraction from a Webcam During Real, Self-Directed Work",
   "researcher": "Nivaan Debnath",
   "sponsor": "Punam Singh",
-  "sponsorContact": "PunamKSingh@Katyisd.org",
+  "sponsorContact": "",
+  "contactEmail": "nivaandebnath@gmail.com",
   "_note": "Summary text below is paraphrased FROM the attached ISEF form so the on-screen wording and the signed PDF cannot drift apart. If you edit the PDF, edit these lines and bump `version`. The version string is stored with every consent receipt, so revising the form without bumping it makes older receipts unattributable.",
   "_pdfStatus": "pdfPresent is FALSE and `pdf` names a file that does not exist yet. The study task has changed more than once (mental arithmetic, then a SART, then order entry, now the participant's own work for about an hour), and lib/pdf.js EMBEDS the attached form into each participant's signed document - so an outdated form would be bound into signed consents describing a task they did not do. It stays detached until an updated ISEF form matching THIS version is approved. REPLACE THE PDF AND SET pdfPresent TO TRUE BEFORE COLLECTING FROM REAL PARTICIPANTS. When you do, also restore the words 'and the attached consent form' to the first statement.",
+  "quickSummary": [
+    "Purpose: to test whether a regular computer webcam can detect when someone loses focus.",
+    "The session: about 10 minutes. Work on something of your own, such as homework or reading, in your own apps. Keep this page open and visible beside your work.",
+    "Do not try to look focused. Drifting off or checking your phone is fine and expected.",
+    "About every minute and a half a chime and a notification ask one question: where was your attention just now? Answer right away and honestly.",
+    "Privacy: your video never leaves your computer and your screen is never captured. Only numbers about your face position, phone detection, your answers, the type of work and a random code are sent to the researcher.",
+    "Risks: minor eye strain, boredom, or discomfort with a webcam on. There may be no direct benefit to you.",
+    "Taking part is voluntary. You can stop or take a break at any time, with no consequences."
+  ],
   "summary": [
     "Purpose: to test whether FocusGuard can use a regular computer webcam to detect signs of distraction, such as looking away from the screen or looking at a phone, and whether alerts help you focus.",
     "The session: you work on something of your own that genuinely needs doing - research for a class, an essay you have been putting off, revision, a project - for about an hour. We do not set the work and we never see it. You work in your own applications; this page sits beside them with the camera on.",

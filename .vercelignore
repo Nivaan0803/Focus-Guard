@@ -1,0 +1,6 @@
+# Upload only the web app. study/ holds participant data.
+/*
+!/web
+/web/.env*
+/web/.vercel
+/web/node_modules

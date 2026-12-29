@@ -12,6 +12,12 @@ const MAX_FEATURE_ROWS = 20000;   // ~30 min at 90 ms; guards against a runaway 
 const MAX_TRIALS = 2000;          // ~38 min at 1150 ms, same reasoning
 const MAX_PROBES = 50;            // ~9-10 per 10 min session
 const CHUNK = 500;
+const ROW_NUMBERS = [
+  "elapsed", "task_tab_active", "tab_switches_per_min", "time_on_current_tab",
+  "keyboard_inactivity", "mouse_inactivity", "calibrated", "face_visible",
+  "head_pitch", "head_yaw", "iris_delta", "eye_openness", "phone_present",
+  "phone_score",
+];
 
 /* `label_only` is the third session type: camera on, alerts suppressed,
  * probes on, sitting outside the counterbalanced A/B. It exists so training
@@ -280,24 +286,22 @@ export default async function handler(req, res) {
      * It is deliberately not derived from elapsed, which is not unique - the
      * calibration and task phases measure it from different origins and the
      * live data already holds collisions between them. */
+    /* One statement per batch, not one per row. Sending every row as its own
+     * request opened hundreds of connections at once and ran the database out
+     * of memory, which rejected other people's saves as well. */
     for (let i = 0; i < rows.length; i += CHUNK) {
-      const chunk = rows.slice(i, i + CHUNK);
-      await Promise.all(chunk.map((r, j) => q`
-        INSERT INTO feature_rows (
-          session_id, seq, elapsed, task_tab_active, tab_switches_per_min,
-          time_on_current_tab, keyboard_inactivity, mouse_inactivity,
-          calibrated, face_visible, head_pitch, head_yaw, iris_delta,
-          eye_openness, phone_present, phone_score, label
-        ) VALUES (
-          ${body.id}, ${seqOffset + i + j},
-          ${num(r.elapsed)}, ${num(r.task_tab_active)},
-          ${num(r.tab_switches_per_min)}, ${num(r.time_on_current_tab)},
-          ${num(r.keyboard_inactivity)}, ${num(r.mouse_inactivity)},
-          ${num(r.calibrated)}, ${num(r.face_visible)}, ${num(r.head_pitch)},
-          ${num(r.head_yaw)}, ${num(r.iris_delta)}, ${num(r.eye_openness)},
-          ${num(r.phone_present)}, ${num(r.phone_score)}, ${r.label || "unlabelled"}
-        )
-        ON CONFLICT (session_id, seq) DO NOTHING`));
+      const batch = rows.slice(i, i + CHUNK).map((r, j) => {
+        const row = { session_id: body.id, seq: seqOffset + i + j,
+                      label: r.label || "unlabelled" };
+        for (const name of ROW_NUMBERS) row[name] = num(r[name]);
+        return row;
+      });
+      await q.query(
+        `INSERT INTO feature_rows (session_id, seq, label, ${ROW_NUMBERS.join(", ")})
+         SELECT session_id, seq, label, ${ROW_NUMBERS.join(", ")}
+         FROM jsonb_populate_recordset(NULL::feature_rows, $1::jsonb)
+         ON CONFLICT (session_id, seq) DO NOTHING`,
+        [JSON.stringify(batch)]);
     }
 
     for (let i = 0; i < trials.length; i += CHUNK) {

@@ -19,6 +19,8 @@
  */
 
 import { SignaturePad } from "./signature.js";
+import { QUICK, SHORT_CONSENT, newCode } from "./quick.js";
+import { askNotificationPermission } from "./notify.js";
 import { buildSignedPDF, downloadBlob } from "./pdf.js";
 import { unlock as unlockAudio } from "./beep.js";
 
@@ -125,7 +127,12 @@ async function loadConfig() {
   if (configCache) return configCache;
   const res = await fetch("consent/consent.json", { cache: "no-cache" });
   if (!res.ok) throw new Error("Could not load the consent form configuration.");
-  configCache = await res.json();
+  const cfg = await res.json();
+  // The quick session is a different session, so it has its own wording and a
+  // version of its own to say which wording was agreed to.
+  configCache = QUICK
+    ? { ...cfg, summary: cfg.quickSummary, version: `${cfg.version}-quick` }
+    : cfg;
   return configCache;
 }
 
@@ -171,9 +178,9 @@ function template(cfg) {
       </p>
     </div>`;
 
-  const contact = cfg.sponsorContact
-    ? `<p class="small muted">Questions? Contact ${esc(cfg.sponsor || "the adult sponsor")}
-        at <a href="mailto:${esc(cfg.sponsorContact)}">${esc(cfg.sponsorContact)}</a>.</p>`
+  const contact = cfg.contactEmail
+    ? `<p class="small muted">Questions? Contact the researcher at
+        <a href="mailto:${esc(cfg.contactEmail)}">${esc(cfg.contactEmail)}</a>.</p>`
     : "";
 
   return `
@@ -263,6 +270,49 @@ function template(cfg) {
   </div>`;
 }
 
+/* The ?consent=short link: adults only, one "I agree" box, no name, signature
+ * or PDF. The receipt's version ends in "-short" so the registry never passes
+ * one of these off as a signed form. */
+function shortTemplate(cfg) {
+  const summary = cfg.summary.map((s) => `<li>${esc(s)}</li>`).join("");
+  const age = cfg.minorAgeThreshold;
+  return `
+  <div class="wrap" style="padding-top:28px;padding-bottom:48px">
+    <h1>${esc(cfg.title)}</h1>
+    <p class="muted">${esc(cfg.studyTitle)}</p>
+    <p class="small muted">Student researcher: ${esc(cfg.researcher || "")}.
+      Adult sponsor: ${esc(cfg.sponsor || "")}.
+      Questions: ${esc(cfg.contactEmail || "")}</p>
+    <div class="card">
+      <h3>What this involves</h3>
+      <ul>${summary}</ul>
+    </div>
+    <div class="card">
+      <label for="pid" ${QUICK ? "hidden" : ""}>Participant code</label>
+      <input id="pid" type="text" autocomplete="off" placeholder="P01" maxlength="7" ${QUICK ? "hidden" : ""}>
+      <div class="check" style="margin-top:14px">
+        <input type="checkbox" id="adult">
+        <label for="adult">I am ${esc(age)} or older, I have read the information
+          above, and I agree to take part.</label>
+      </div>
+      <p class="small muted">Under ${esc(age)}? Do not use this link. Ask the
+        researcher for the full form, which a parent or guardian also signs.</p>
+      <div class="row">
+        <button type="button" id="agree" class="primary" disabled>I agree &mdash; begin</button>
+        <button type="button" id="decline">No thanks</button>
+      </div>
+    </div>
+  </div>`;
+}
+
+function declined(container, onDecline) {
+  container.innerHTML = `<div class="wrap" style="padding-top:40px"><div class="card">
+    <h2>No problem</h2>
+    <p>Nothing has been recorded and your camera was never switched on.
+       You can close this tab.</p></div></div>`;
+  if (onDecline) onDecline();
+}
+
 /* Resolves with the consent receipt once the participant has signed.
  * Never resolves if they decline; it replaces the page instead. */
 export function gate(container, { onDecline } = {}) {
@@ -284,15 +334,59 @@ export function gate(container, { onDecline } = {}) {
       // the pattern accepts and which would file them as someone else.
       const linkCode = (new URLSearchParams(location.search).get("participant") || "")
         .trim().toUpperCase();
-      const presetCode = ID_PATTERN.test(linkCode) ? linkCode : "";
+      const presetCode = ID_PATTERN.test(linkCode) ? linkCode : QUICK ? newCode() : "";
 
       // An existing consent for THIS form version skips the gate - unless the
       // link names a different participant, as on a shared lab machine, where
       // skipping would file the new person's session under the old code.
+      const short = SHORT_CONSENT;
+      const shortVersion = `${cfg.version}-short`;
       const prior = storedConsent();
-      if (prior && prior.version === cfg.version && prior.participant
+      if (!QUICK && prior && prior.participant
+          && (prior.version === cfg.version || (short && prior.version === shortVersion))
           && (!presetCode || presetCode === prior.participant)) {
         resolve(prior);
+        return;
+      }
+
+      if (short) {
+        container.innerHTML = shortTemplate(cfg);
+        const id = container.querySelector("#pid");
+        const adult = container.querySelector("#adult");
+        const button = container.querySelector("#agree");
+        id.value = presetCode;
+        const check = () => {
+          button.disabled = !(adult.checked && ID_PATTERN.test(id.value.trim().toUpperCase()));
+        };
+        id.addEventListener("input", check);
+        adult.addEventListener("change", check);
+        check();
+        container.querySelector("#decline")
+          .addEventListener("click", () => declined(container, onDecline));
+        button.addEventListener("click", async () => {
+          button.disabled = true;
+          unlockAudio(); // inside the click, or autoplay policy mutes alerts
+          // The quick link skips the setup screen, where this is normally asked.
+          if (QUICK) {
+            try { await askNotificationPermission(); } catch { /* start anyway */ }
+          }
+          const receipt = {
+            participant: id.value.trim().toUpperCase(),
+            version: shortVersion,
+            signedAt: new Date().toISOString().replace("T", " ").slice(0, 16),
+            isMinor: false,
+            signatureHash: null,
+            statementsAgreed: 1,
+            pdfSaved: false,
+          };
+          try {
+            localStorage.setItem(STORE_KEY, JSON.stringify(receipt));
+          } catch {
+            /* private mode */
+          }
+          await postReceipt(receipt);
+          resolve(receipt);
+        });
         return;
       }
 

@@ -12,6 +12,7 @@ import {
   CATEGORIES, isCategory, summarize,
   TASK_TYPE, TASK_VERSION, DEFAULT_MINUTES, PROBE_OPTIONS, DETECTOR_SIGNALS,
 } from "./ownwork.js";
+import { QUICK } from "../lib/quick.js";
 
 export { TASK_TYPE, TASK_VERSION, DEFAULT_MINUTES, PROBE_OPTIONS, DETECTOR_SIGNALS };
 
@@ -111,6 +112,20 @@ export function createTask({ root, participant, condition, minutes, onBegin }) {
 
   let category = "";
   let begun = false;
+
+  // Quick link: three lines instead of a page, and one press to start.
+  if (QUICK) {
+    intro.querySelectorAll(":scope > p, :scope > .card").forEach((el) => el.remove());
+    intro.querySelector("h2").insertAdjacentHTML("afterend", `
+      <p>Do your own homework or reading for ${esc(minutes)} minutes.
+         Keep this page visible beside it.</p>
+      <p>When it chimes, answer the question <strong>right away</strong>.</p>
+      <p>Don't try to look focused.</p>`);
+    category = "other";
+    select.value = category;
+    startBtn.disabled = false;
+    hint.textContent = "";
+  }
 
   select.addEventListener("change", () => {
     category = select.value;

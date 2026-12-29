@@ -35,6 +35,24 @@ import { isConfigured, sql, notConfigured, authorized } from "./_db.js";
 import { deriveLabels, DEFAULT_WINDOW_SECONDS, DEFAULT_MAX_LATENCY_SECONDS,
          TASK_RELATED } from "../lib/labels.js";
 
+/* One session's face rows, fetched in pages: asking for every session at once
+ * ran the database out of memory. Paged by id because rows stored before seq
+ * existed have none; sorted by elapsed afterwards. */
+const PAGE = 4000;
+async function sessionRows(q, sessionId) {
+  const all = [];
+  let after = 0;
+  for (;;) {
+    const { rows } = await q.query(
+      `SELECT * FROM feature_rows WHERE session_id = $1 AND id > $2
+       ORDER BY id LIMIT ${PAGE}`, [sessionId, after]);
+    all.push(...rows);
+    if (rows.length < PAGE) break;
+    after = rows[rows.length - 1].id;
+  }
+  return all.sort((a, b) => Number(a.elapsed) - Number(b.elapsed));
+}
+
 // focus_study.py:45-46
 const STUDY_COLUMNS = [
   "finished", "participant", "condition", "minutes", "attempted", "correct",
@@ -263,12 +281,16 @@ export default async function handler(req, res) {
     }
 
     if (kind === "features") {
-      const { rows } = await q.query(
-        `SELECT f.*, s.participant FROM feature_rows f
-         JOIN sessions s ON s.id = f.session_id
-         WHERE ($1::text IS NULL OR s.participant = $1)
-         ORDER BY f.session_id, f.elapsed`,
+      const { rows: wanted } = await q.query(
+        `SELECT s.id, s.participant FROM sessions s
+         WHERE ($1::text IS NULL OR s.participant = $1) ORDER BY s.id`,
         [participant]);
+      const rows = [];
+      for (const s of wanted) {
+        for (const r of await sessionRows(q, s.id)) {
+          rows.push({ ...r, participant: s.participant });
+        }
+      }
       /* The raw dump carries phone_score as a 15th column. kind=training
        * does NOT - that one stays byte-compatible with the 14 columns
        * session_logger.py:18 writes, which is what lets train_model.py
@@ -328,11 +350,8 @@ export default async function handler(req, res) {
                        AND ($2 = 'all' OR s.task_type = $2)
                        AND ($3::text IS NULL OR s.participant = $3)`;
 
-      const { rows: featureRows } = await q.query(
-        `SELECT f.* FROM feature_rows f
-         JOIN sessions s ON s.id = f.session_id
-         ${where}
-         ORDER BY f.session_id, f.elapsed`, filters);
+      const { rows: wanted } = await q.query(
+        `SELECT s.id FROM sessions s ${where} ORDER BY s.id`, filters);
       const { rows: probeRows } = await q.query(
         `SELECT p.* FROM probe_responses p
          JOIN sessions s ON s.id = p.session_id
@@ -341,7 +360,9 @@ export default async function handler(req, res) {
 
       const probesFor = bySession(probeRows);
       const out = [];
-      for (const [sessionId, rows] of bySession(featureRows)) {
+      // One session at a time, so only one is ever held by the database.
+      for (const { id: sessionId } of wanted) {
+        const rows = await sessionRows(q, sessionId);
         const { rows: labelled } = deriveLabels(
           rows, probesFor.get(sessionId) || [],
           { windowSeconds, taskRelated, maxLatencySeconds });
