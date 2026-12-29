@@ -167,16 +167,7 @@ function template(cfg) {
         &mdash; some phones cannot display a PDF inline.
       </p>
     </div>`
-      : `
-    <div class="card">
-      <h3>The full consent form</h3>
-      <p class="muted small">
-        The official form has not been attached to this deployment yet. The
-        summary above describes the study, and a consent record will still be
-        generated. <strong>Do not collect real participant data until the
-        approved form is in place.</strong>
-      </p>
-    </div>`;
+      : "";
 
   const contact = cfg.contactEmail
     ? `<p class="small muted">Questions? Contact the researcher at

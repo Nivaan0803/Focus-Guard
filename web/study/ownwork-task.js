@@ -33,28 +33,14 @@ export function createTask({ root, participant, condition, minutes, onBegin }) {
     <div class="ow-intro" id="ow-intro">
       <h2 style="margin-top:0">Work on something of your own</h2>
 
-      <p>For the next ${esc(minutes)} minutes, work on something you actually
-         have to get done. Not an exercise we invented &mdash; a real thing off
-         your own list. Research for a class, an essay you have been putting
-         off, revision, a project, whatever is genuinely waiting.</p>
-
-      <p>Pick something substantial enough to fill the time. If you finish
-         early, move on to the next real thing rather than stopping.</p>
-
-      <div class="card" style="background:var(--card);margin:18px 0">
-        <p style="margin-top:0"><strong>Please don't try to look focused.</strong></p>
-        <p class="small">If you get bored, drift off, pick up your phone, open
-           something unrelated, or stop working for a while &mdash; that is
-           completely fine. It is not a lapse and nobody is judged on it.</p>
-        <p class="small">It is the entire reason this session exists. We are
-           trying to find out what ordinary attention actually looks like over
-           an hour. A session where you forced yourself to concentrate the
-           whole way through would tell us nothing, and an hour of someone
-           working the way they really work is worth far more to this research
-           than an hour of someone performing.</p>
-        <p class="small muted">Nobody sees what you were working on. Your
-           webcam video never leaves this device.</p>
-      </div>
+      <ol>
+        <li>Do your own work for ${esc(minutes)} minutes.</li>
+        <li>Keep this page <strong>visible beside it</strong>.</li>
+        <li>When it chimes, <strong>answer right away</strong>.</li>
+      </ol>
+      <p>Don't try to look focused. Drifting off is fine.</p>
+      <p class="small">Need to step away? Press <em>Take a break</em>; it is not counted
+         against you.</p>
 
       <div class="stack" style="max-width:460px">
         <label for="ow-category"><strong>What are you going to work on?</strong></label>
@@ -62,30 +48,6 @@ export function createTask({ root, participant, condition, minutes, onBegin }) {
           <option value="">Choose&hellip;</option>
           ${options}
         </select>
-        <p class="small muted">Just the rough type &mdash; no titles or
-           details. This is the only thing recorded about what you did.</p>
-      </div>
-
-      <div class="card" style="margin-top:18px">
-        <p class="small" style="margin-top:0"><strong>Before you start:</strong>
-           leave this window open and visible &mdash; side by side with your
-           work, not behind it. The camera only sees you while this page is on
-           screen, and the browser slows the page down if it is hidden.</p>
-        <p class="small">Every few minutes it will chime, show a desktop
-           notification and ask one short question about where your attention
-           just was. That chime is a question, never a warning.</p>
-        <p class="small"><strong>Need to step away?</strong> Press
-           <em>Take a break</em>. The camera and the clock both stop, nothing
-           is recorded while you are gone, and the time is not counted
-           against you. Use it for anything &mdash; the restroom, a drink,
-           someone at the door. You can also press <em>I'm finished</em> at
-           any point if you are done early; the session still counts.</p>
-        <p class="small"><strong>Please answer it as soon as you notice it.</strong>
-           It asks where your attention was <em>just before</em> the question
-           appeared, so an answer given several minutes later describes a
-           different moment and has to be thrown away. Your browser will ask
-           permission to show notifications &mdash; allowing it is what makes
-           the question reach you while you are working in another window.</p>
       </div>
 
       <div class="row" style="margin-top:18px">
@@ -113,14 +75,8 @@ export function createTask({ root, participant, condition, minutes, onBegin }) {
   let category = "";
   let begun = false;
 
-  // Quick link: three lines instead of a page, and one press to start.
+  // Quick link: nothing to choose, one press to start.
   if (QUICK) {
-    intro.querySelectorAll(":scope > p, :scope > .card").forEach((el) => el.remove());
-    intro.querySelector("h2").insertAdjacentHTML("afterend", `
-      <p>Do your own homework or reading for ${esc(minutes)} minutes.
-         Keep this page visible beside it.</p>
-      <p>When it chimes, answer the question <strong>right away</strong>.</p>
-      <p>Don't try to look focused.</p>`);
     category = "other";
     select.value = category;
     startBtn.disabled = false;

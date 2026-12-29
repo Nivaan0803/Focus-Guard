@@ -214,6 +214,12 @@ function setup(receipt, taskModule) {
       cond.value = presetCondition;
     }
 
+    const fixed = CONDITIONS.includes(presetCondition);
+    if (fixed) {
+      cond.closest(".card").style.display = "none";
+      $("h1").textContent = "Ready?";
+    }
+
     function refresh() {
       go.disabled = !cond.value;
       note.textContent = cond.value === "alerts"
@@ -495,9 +501,8 @@ function calibrate(detector) {
     const $ = view(`
       <h1>Calibrate</h1>
       <div class="card">
-        <p>Sit the way you normally would and <strong>look at the screen, not at the
-           camera</strong>. This learns your resting head position so the detector
-           can tell a real look-away from the way you naturally sit.</p>
+        <p>Sit normally, look at the <strong>screen</strong>, and press Start.
+           It takes 10 seconds.</p>
         <p class="banner" id="cal">Press start when you are ready.</p>
         <div class="row" style="margin-top:14px">
           <button class="primary" id="begin">Start calibration</button>
@@ -506,7 +511,7 @@ function calibrate(detector) {
       </div>
     `);
     const cal = $("#cal"), begin = $("#begin"), skip = $("#skip");
-    skip.hidden = QUICK; // skipping leaves the face data unusable
+    skip.style.display = "none"; // skipping leaves the face data unusable
 
     let timer = null;
     const finish = () => { clearInterval(timer); resolve(); };
