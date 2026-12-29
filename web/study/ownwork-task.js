@@ -23,6 +23,14 @@ const esc = (v) => String(v).replace(/[&<>"']/g, (c) => (
   { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]
 ));
 
+/* Shown before and during the session: a missed question is a missing answer. */
+const ALERT_BOX = `
+  <p role="note" style="background:#ffe566;color:#111;border:3px solid #d97706;border-radius:10px;
+     padding:14px 16px;font-size:19px;font-weight:700;text-align:center;margin:16px 0">
+    &#128276; You will hear a chime and get a notification.<br>
+    Come back to this tab and answer the question.
+  </p>`;
+
 export function createTask({ root, participant, condition, minutes, onBegin }) {
   const options = CATEGORIES
     .map((c) => `<option value="${esc(c.value)}">${esc(c.label)}</option>`)
@@ -35,8 +43,8 @@ export function createTask({ root, participant, condition, minutes, onBegin }) {
       <ol>
         <li>Do your own work for ${esc(minutes)} minutes.</li>
         <li>Keep this page <strong>visible beside it</strong>.</li>
-        <li>When it chimes, <strong>answer right away</strong>.</li>
       </ol>
+      ${ALERT_BOX}
       <p>Don't try to look focused. Drifting off is fine.</p>
       <p class="small">Need to step away? Press <em>Take a break</em>; it is not counted
          against you.</p>
@@ -56,6 +64,7 @@ export function createTask({ root, participant, condition, minutes, onBegin }) {
     </div>
 
     <div class="ow-run hidden" id="ow-run">
+      ${ALERT_BOX}
       <p class="ow-label" id="ow-what"></p>
       <p class="ow-note">Carry on with your own work in another window.<br>
          Just leave this one visible beside it.</p>
@@ -99,8 +108,7 @@ export function createTask({ root, participant, condition, minutes, onBegin }) {
     msToBoundary() { return 0; },
 
     start() {
-      const chosen = CATEGORIES.find((c) => c.value === category);
-      what.textContent = chosen ? chosen.label : "Your own work";
+      what.textContent = "Keep working";
       intro.classList.add("hidden");
       run.classList.remove("hidden");
     },
