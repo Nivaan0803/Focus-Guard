@@ -124,7 +124,9 @@ const TICK_MS = 90;    // main.py:496
  * main thread is already running two vision models; longer means more to
  * lose. At the 1 Hz rate a backgrounded window actually samples at, this is
  * about 120 rows a post. */
-const PROGRESS_MS = 120000;
+// Short sessions cannot afford to lose minutes, and a small backlog is what
+// lets the closing-page beacon (64 KB at most) carry all of it.
+const PROGRESS_MS = 10000;
 
 /* Run the phone detector on every Nth tick instead of all of them.
  *
@@ -663,6 +665,7 @@ function task(session, detector, taskModule, resume = null) {
      * this run's pauses may be subtracted from this run's clock. */
     const priorProbeSeconds = resume ? resume.probeSeconds || 0 : 0;
     const priorBreakSeconds = resume ? resume.breakSeconds || 0 : 0;
+    const priorSuspendedSeconds = resume ? resume.suspendedSeconds || 0 : 0;
     let wasForeground = true;
     /* Breaks. Counted and timed separately from probe pauses, because they
      * mean opposite things: a probe is the study interrupting the
@@ -804,9 +807,15 @@ function task(session, detector, taskModule, resume = null) {
      * stopped the clock, plus whatever a previous run of this same session
      * already served. One definition, used by the probe schedule, by the
      * resume state and by nothing else. */
+    // A break or question still open counts too, or reloading during one would
+    // charge the wait as work; so does time the computer was asleep.
+    let cardOpenedAt = null;
     const taskElapsed = () =>
       alreadyDone + (started === null ? 0 : now() - started
-        - (probeSeconds - priorProbeSeconds) - (breakSeconds - priorBreakSeconds));
+        - (probeSeconds - priorProbeSeconds) - (breakSeconds - priorBreakSeconds)
+        - (suspendedSeconds - priorSuspendedSeconds)
+        - (onBreak ? now() - breakStartedAt : 0)
+        - (cardOpenedAt === null ? 0 : now() - cardOpenedAt));
 
     /* Written after every acknowledged upload and whenever the clock stops,
      * so a reload picks up from the last point the server agrees with. */
@@ -981,6 +990,7 @@ function task(session, detector, taskModule, resume = null) {
 
     const finish = () => {
       if (done) return;
+      sendProgress(); // so closing the tab on the rating screen loses little
       done = true;
       clearInterval(pollTimer);
       clearInterval(tickTimer);
@@ -1050,7 +1060,12 @@ function task(session, detector, taskModule, resume = null) {
       pollTimer = null;
 
       const openedAt = now();
-      const elapsed = alreadyDone + openedAt - started - (probeSeconds - priorProbeSeconds);
+      const elapsed = alreadyDone + openedAt - started - (probeSeconds - priorProbeSeconds)
+        - (suspendedSeconds - priorSuspendedSeconds);
+      cardOpenedAt = openedAt;
+      // a question arriving over "Finish now?" must not end up hidden
+      $("#endcard").hidden = true;
+      $("#task").hidden = false;
       const trialsBefore = active.trials.length;
 
       active.suspend();
@@ -1109,6 +1124,7 @@ function task(session, detector, taskModule, resume = null) {
       bannerEl.style.visibility = bannerWas;
       meterEl.parentElement.style.visibility = meterWas;
 
+      cardOpenedAt = null;
       const paused = now() - openedAt;
       probeSeconds += paused;
       ends += paused;
@@ -1176,7 +1192,8 @@ function task(session, detector, taskModule, resume = null) {
       ends = started + session.minutes * 60 - alreadyDone;
       lastPoll = started;
       if (detector) {
-        detector.t0 = started - alreadyDone - priorProbeSeconds - priorBreakSeconds;
+        detector.t0 = started - alreadyDone - priorProbeSeconds - priorBreakSeconds
+          - priorSuspendedSeconds;
       }
       // a session with no camera has no calibration step to ask from
       askNotificationPermission().catch(() => {});
@@ -1199,6 +1216,8 @@ function task(session, detector, taskModule, resume = null) {
       // feature rows and the final post carries everything there is.
       if (detector) {
         progressTimer = setInterval(sendProgress, PROGRESS_MS);
+        document.addEventListener("visibilitychange",
+          () => { if (document.hidden) sendProgress(); });
         /* And once right now, so the row says `running` from the first
          * second. Waiting for the first interval would leave anyone who
          * quits inside the first two minutes looking like someone who never
@@ -1463,7 +1482,8 @@ async function done(session, result, selfRating) {
       // material in their own application, and the last thing this screen
       // should do is imply they were being marked on it.
       : result.task_type === "ownwork"
-        ? `<p><strong>${esc(session.minutes)} minutes</strong> of your own work. Nothing was scored.</p>`
+        ? `<p>${result.endedEarly ? "Your work" : `<strong>${esc(session.minutes)} minutes</strong> of your own work`}
+            was recorded. Nothing was scored.</p>`
         : `<p><strong>${esc(result.correct)}</strong> correct out of
             <strong>${esc(result.attempted)}</strong>.</p>`;
 
@@ -1487,7 +1507,7 @@ async function done(session, result, selfRating) {
       </div>
     </details>
     <div class="card">
-      <button class="primary" id="again">Start the other session</button>
+      <button class="primary" id="again" style="${QUICK ? "display:none" : ""}">Start the other session</button>
     </div>
   `);
 
@@ -1595,7 +1615,7 @@ async function main() {
           <p class="small muted">Carrying on keeps everything already
              recorded and finishes the time you have left. Starting again
              begins a fresh session; what you did before is kept but counts
-             separately.</p>
+             separately. <strong>Only carry on if this was you.</strong></p>
           <div class="row">
             <button class="primary" id="goon">Carry on</button>
             <button id="fresh">Start a new session</button>
