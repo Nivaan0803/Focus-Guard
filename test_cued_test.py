@@ -1,5 +1,6 @@
 """Checks for cued_test.py, on made-up data only. Run: python test_cued_test.py"""
 import csv
+import io
 import tempfile
 from pathlib import Path
 
@@ -61,5 +62,15 @@ with tempfile.TemporaryDirectory() as tmp:
     write(tmp, "cued_C01.csv", first)
     c.TRIALS_PER_PERSON = 10
     assert c.shares(tmp) == {}
+
+# The download sends the token, never asks for names, and saves the bytes as sent.
+asked = []
+c.read_token = lambda path: "made-up"
+c.urllib.request.urlopen = lambda req, timeout: asked.append(req) or io.BytesIO(b"a,b\r\n")
+with tempfile.TemporaryDirectory() as tmp:
+    c.fetch(tmp)
+    assert (Path(tmp) / "cued_server.csv").read_bytes() == b"a,b\r\n"
+assert asked[0].full_url == c.DEFAULT_BASE + "/api/cued"
+assert asked[0].get_header("Authorization") == "Bearer made-up"
 
 print("cued_test: all checks passed")

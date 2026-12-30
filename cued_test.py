@@ -1,6 +1,7 @@
 """What can the camera see? Scores the cued test (web/cued.html).
 
-Put the downloaded cued_*.csv files in study/cued/, then: python cued_test.py
+python cued_test.py --fetch   downloads the uploaded results (no names) and scores them
+python cued_test.py           scores the cued_*.csv files already in study/cued/
 
 Fixed before any cued data existed:
   * The built-in camera and phone rules, unchanged.
@@ -12,9 +13,12 @@ These behaviours are acted, so this is not evidence about real lapses.
 """
 import csv
 import sys
+import urllib.error
+import urllib.request
 from pathlib import Path
 
 from distraction_model import DISTRACTED, HeuristicTree
+from fetch_study_data import DEFAULT_BASE, ENV_FILE, read_token
 
 FOLDER = Path(__file__).resolve().parent / "study" / "cued"
 FEATURES = ("calibrated", "face_visible", "head_pitch", "head_yaw",
@@ -22,6 +26,24 @@ FEATURES = ("calibrated", "face_visible", "head_pitch", "head_yaw",
 THRESHOLDS = (0.5, 0.1)
 SKIP_SECONDS = 3.0
 TRIALS_PER_PERSON = 10
+
+
+def fetch(folder=FOLDER):
+    """Save the server's CSV (codes only). Never asks for ?people=1, which has names."""
+    request = urllib.request.Request(
+        f"{DEFAULT_BASE}/api/cued",
+        headers={"Authorization": f"Bearer {read_token(ENV_FILE)}"})
+    try:
+        with urllib.request.urlopen(request, timeout=300) as response:
+            body = response.read()
+    except urllib.error.HTTPError as err:
+        sys.exit(f"Download failed: HTTP {err.code} {err.reason}")
+    except urllib.error.URLError as err:
+        sys.exit(f"Download failed: could not reach {DEFAULT_BASE} ({err.reason})")
+    Path(folder).mkdir(parents=True, exist_ok=True)
+    path = Path(folder) / "cued_server.csv"
+    path.write_bytes(body)
+    print(f"Saved {path}")
 
 
 def shares(folder):
@@ -62,4 +84,6 @@ def main(folder=FOLDER):
 
 
 if __name__ == "__main__":
+    if "--fetch" in sys.argv[1:]:
+        fetch()
     main()

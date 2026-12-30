@@ -23,9 +23,9 @@
     <p id="how-long"><strong>About 4 minutes.</strong> Just do what the screen says.</p>
     <p>Turn your <strong>sound on</strong>. Grab your <strong>phone, pen and paper</strong>,
        and a <strong>friend to chat with</strong>.</p>
-    <p class="small muted">No video is stored or sent. At the end a file of measurements
-       downloads to this computer. Nothing is uploaded.</p>
-    <p><label>Participant code <input id="code" maxlength="7" placeholder="C01" autocomplete="off"></label></p>
+    <p class="small muted">No video or photo is stored or sent. Your measurements and name are
+       sent to the researcher. Your name is kept separately from the measurements.</p>
+    <p><label>Your name <input id="name" maxlength="80" placeholder="First and last" autocomplete="name"></label></p>
     <p><label><input type="checkbox" id="ok"> I have signed the consent form for this test
        (and a parent has too, if I am under 18).</label></p>
     <button class="primary" id="start">Start</button>
@@ -41,7 +41,8 @@
        rest, it replays new memories and links them to older ones. Short breaks help too, because
        attention fades on long tasks. If you finish, start again.</p>
     <video id="cam" playsinline muted></video>
-    <p><button id="save" class="primary hidden">Download the file again</button></p>
+    <p><button id="retry" class="primary hidden">Try again</button>
+       <button id="save" class="hidden">Download the file</button></p>
   </div>
 </main>
 <canvas id="work" style="display:none" aria-hidden="true"></canvas>

@@ -1,8 +1,8 @@
 /* Cued test: the participant is told what to do, so the right answer is known.
  *
  * Acted behaviour, so it says what a camera can SEE, not how well it detects
- * real lapses. Never mix these rows with the thought-probe data. Nothing is
- * uploaded: one CSV downloads to this computer. */
+ * real lapses. Never mix these rows with the thought-probe data. The name and
+ * measurements are uploaded at the end; if that fails, a CSV can be downloaded. */
 import * as vision from "../lib/vision.js";
 import { cameraFeatures, poseFromMatrix, irisPosition } from "../lib/features.js";
 import { Calibration } from "../lib/calibrate.js";
@@ -105,15 +105,45 @@ function cameraLost() {
   $("read").classList.add("hidden");
 }
 
-function download(code) {
-  const lines = [FIELDS.join(","), ...rows.map((r) => FIELDS.map((f) => r[f]).join(","))];
+const unsentId = `UNSENT${Math.floor(Math.random() * 100000)}`;   // two such files never clash
+function download() {
+  const lines = [FIELDS.join(","),
+    ...rows.map((r) => FIELDS.map((f) => (f === "participant" ? unsentId : r[f])).join(","))];
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([lines.join("\n")], { type: "text/csv" }));
-  a.download = `cued_${code}.csv`;
+  a.download = `cued_${unsentId}.csv`;
   a.click();
 }
 
-async function run(code) {
+async function upload(name, session) {
+  $("retry").classList.add("hidden");
+  $("save").classList.add("hidden");
+  $("cue").textContent = "Sending…";
+  $("how").textContent = "Keep this page open.";
+  try {
+    const sent = rows.map((r) => Object.fromEntries(FIELDS.slice(1).map((f) =>
+      [f, f === "cue" || f === "expected" ? r[f] : Number(r[f])])));
+    const res = await fetch("/api/cued", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name, session, rows: sent }),
+      signal: AbortSignal.timeout(30000),
+    });
+    const { code } = res.ok ? await res.json() : {};
+    if (!code) throw new Error("upload failed");
+    removeEventListener("beforeunload", warn);
+    $("cue").textContent = "All done.";
+    $("how").textContent = `You are ${code}. Nothing to send — your results went to Nivaan.`;
+  } catch {
+    $("cue").textContent = "Could not send";
+    $("how").textContent =
+      "Try again. If it still fails, download the file and email this file to nivaandebnath@gmail.com";
+    $("retry").classList.remove("hidden");
+    $("save").classList.remove("hidden");
+  }
+}
+
+async function run(name) {
   $("cue").textContent = "Look at the middle of the screen";
   $("how").textContent = "Sit comfortably. Setting up.";
   do {
@@ -139,7 +169,7 @@ async function run(code) {
     $("cue").textContent = cue.title;
     $("step").textContent = `${i + 1} of ${trials.length}. Go!`;
     $("read").classList.toggle("hidden", cue.id !== "read");
-    current = { start: now(), info: { participant: code, trial: i + 1, cue: cue.id, expected: cue.expected } };
+    current = { start: now(), info: { trial: i + 1, cue: cue.id, expected: cue.expected } };
     await countdown(TRIAL_S);
     current = null;
     beep();
@@ -153,23 +183,21 @@ async function run(code) {
   clearInterval(timer);
   $("bar").value = trials.length;
   $("step").textContent = "";
-  $("cue").textContent = "All done. Thank you!";
-  $("how").textContent = `cued_${code}.csv has downloaded.`;
   $("read").classList.add("hidden");
   $("count").textContent = "";
   vision.closeCamera(stream);
-  download(code);
-  removeEventListener("beforeunload", warn);
-  $("save").classList.remove("hidden");
-  $("save").onclick = () => download(code);
+  const session = crypto.randomUUID();   // same on every retry
+  $("retry").onclick = () => upload(name, session);
+  $("save").onclick = download;
+  upload(name, session);
 }
 
 const warn = (e) => e.preventDefault();   // leaving loses the whole session
 addEventListener("visibilitychange", () => { if (document.hidden) interrupted = true; });
 
 $("start").addEventListener("click", async () => {
-  const code = $("code").value.trim().toUpperCase();
-  if (!/^[A-Z]{1,3}[0-9]{1,4}$/.test(code)) { $("err").textContent = "Enter a code such as C01."; return; }
+  const name = $("name").value.trim().replace(/\s+/g, " ");
+  if (!name.includes(" ")) { $("err").textContent = "Enter your first and last name."; return; }
   if (!$("ok").checked) { $("err").textContent = "Sign the consent form first, then tick the box."; return; }
   unlock();
   $("start").disabled = true;
@@ -186,5 +214,5 @@ $("start").addEventListener("click", async () => {
   $("live").classList.remove("hidden");
   timer = setInterval(tick, TICK_MS);
   addEventListener("beforeunload", warn);
-  run(code);
+  run(name);
 });
