@@ -59,7 +59,7 @@ except SystemExit:
 assert read([(1, "read", "focused", [{"elapsed": 1, "face_visible": 0}, {}])])[("C01", 1)][2] == 0
 with tempfile.TemporaryDirectory() as tmp:
     write(tmp, "cued_C01.csv", first)
-    c.TRIALS_PER_PERSON = 15
+    c.TRIALS_PER_PERSON = 10
     assert c.shares(tmp) == {}
 
 print("cued_test: all checks passed")

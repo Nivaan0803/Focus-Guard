@@ -7,7 +7,7 @@ Fixed before any cued data existed:
   * A trial is "flagged" when at least 50% of its rows are (the current rule).
     A 10% threshold, proposed from the thought-probe data, is reported beside it.
   * The first 3 seconds of each trial are dropped, to allow for reacting.
-  * Only complete sessions (15 trials) count.
+  * Only complete sessions (10 trials) count.
 These behaviours are acted, so this is not evidence about real lapses.
 """
 import csv
@@ -21,7 +21,7 @@ FEATURES = ("calibrated", "face_visible", "head_pitch", "head_yaw",
             "iris_delta", "eye_openness", "phone_present")
 THRESHOLDS = (0.5, 0.1)
 SKIP_SECONDS = 3.0
-TRIALS_PER_PERSON = 15
+TRIALS_PER_PERSON = 10
 
 
 def shares(folder):

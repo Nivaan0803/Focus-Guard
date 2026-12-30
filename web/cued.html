@@ -8,7 +8,9 @@
 <link rel="stylesheet" href="assets/style.css">
 <style>
   #cue { font-size: clamp(2rem, 7vw, 3.4rem); font-weight: 700; margin: 24px 0 8px; }
-  #read { font-size: 1.15rem; max-width: 62ch; margin: 0 auto; text-align: left; }
+  #how { font-size: 1.4rem; }
+  #bar { width: 100%; height: 14px; accent-color: #2e9e6b; }
+  #read { font-size: 1.35rem; line-height: 1.6; max-width: 48ch; margin: 0 auto; text-align: left; }
   #count { font-family: var(--mono); font-size: 2rem; }
   #cam { width: 180px; border-radius: 10px; transform: scaleX(-1); }
   .center { text-align: center; }
@@ -17,10 +19,10 @@
 <body>
 <main class="wrap center" style="padding-top:28px;padding-bottom:48px">
   <div class="card" id="intro">
-    <h1>Cued test</h1>
-    <p>About 9 minutes. The screen tells you what to do, for 20 seconds at a time.
-       A beep marks the start and end of each one, so keep the sound on.</p>
-    <p>Have your phone, a pen and paper within reach. Ask someone to sit beside you to talk to.</p>
+    <h1>Quick camera test</h1>
+    <p id="how-long"><strong>About 4 minutes.</strong> Just do what the screen says.</p>
+    <p>Turn your <strong>sound on</strong>. Grab your <strong>phone, pen and paper</strong>,
+       and a <strong>friend to chat with</strong>.</p>
     <p class="small muted">No video is stored or sent. At the end a file of measurements
        downloads to this computer. Nothing is uploaded.</p>
     <p><label>Participant code <input id="code" maxlength="7" placeholder="C01" autocomplete="off"></label></p>
@@ -30,15 +32,14 @@
     <p class="small muted" id="err"></p>
   </div>
   <div id="live" class="hidden">
+    <progress id="bar" max="10" value="0" aria-label="Progress"></progress>
     <p class="muted" id="step"></p>
     <p id="cue" aria-live="assertive"></p>
     <p id="how"></p>
     <p id="count"></p>
-    <p id="read" class="hidden">Sleep helps the brain store what it learned during the day.
-       While you rest, recent memories are replayed and linked with older ones. Students who
-       sleep well after studying often remember more than those who stay up late. Short breaks
-       help too, because attention fades when one task goes on for a long time. Keep reading
-       this until you hear the beep, and start again from the top if you finish.</p>
+    <p id="read" class="hidden">Sleep helps your brain keep what you learned today. While you
+       rest, it replays new memories and links them to older ones. Short breaks help too, because
+       attention fades on long tasks. If you finish, start again.</p>
     <video id="cam" playsinline muted></video>
     <p><button id="save" class="primary hidden">Download the file again</button></p>
   </div>

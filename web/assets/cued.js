@@ -8,13 +8,13 @@ import { cameraFeatures, poseFromMatrix, irisPosition } from "../lib/features.js
 import { Calibration } from "../lib/calibrate.js";
 import { beep, unlock } from "../lib/beep.js";
 
-const TRIAL_S = 20, READY_S = 10, REPEATS = 3, TICK_MS = 90;
+const TRIAL_S = 15, READY_S = 6, REPEATS = 2, TICK_MS = 90;
 const CUES = [
-  { id: "read", expected: "focused", title: "Read the screen", how: "Read the text below." },
-  { id: "notes", expected: "focused", title: "Write notes", how: "Copy a few sentences onto paper." },
-  { id: "phone", expected: "distracted", title: "Use your phone", how: "Pick it up and use it as you normally would." },
-  { id: "talk", expected: "distracted", title: "Talk to someone", how: "Turn to the person beside you and chat." },
-  { id: "leave", expected: "distracted", title: "Leave your seat", how: "Get up and step out of view. Come back at the beep." },
+  { id: "read", expected: "focused", title: "Read the screen", how: "Read the words below." },
+  { id: "notes", expected: "focused", title: "Write notes", how: "Write anything on your paper." },
+  { id: "phone", expected: "distracted", title: "Use your phone", how: "Pick it up. Use it like normal." },
+  { id: "talk", expected: "distracted", title: "Talk to someone", how: "Turn and chat with your friend." },
+  { id: "leave", expected: "distracted", title: "Leave your seat", how: "Step out of view. Come back at the beep." },
 ];
 const FIELDS = ["participant", "trial", "cue", "expected", "elapsed", "calibrated",
   "face_visible", "head_pitch", "head_yaw", "iris_delta", "eye_openness", "phone_present", "phone_score"];
@@ -27,7 +27,7 @@ const calibration = new Calibration();
 let face, phone, stream, timer, current = null, frame = 0, stopped = false;
 let phonePresent = 0, phoneScore = 0, agreeing = 0, interrupted = false;
 
-/* Three rounds of all five cues, shuffled, never the same cue twice running. */
+/* Two rounds of all five cues, shuffled, never the same cue twice running. */
 function order() {
   const out = [];
   for (let r = 0; r < REPEATS; r++) {
@@ -99,6 +99,7 @@ function cameraLost() {
   current = null;
   $("cue").textContent = "The camera stopped";
   $("how").textContent = "This session cannot be used. Reload the page and start again.";
+  $("bar").classList.add("hidden");
   $("count").textContent = "";
   $("step").textContent = "";
   $("read").classList.add("hidden");
@@ -114,19 +115,20 @@ function download(code) {
 
 async function run(code) {
   $("cue").textContent = "Look at the middle of the screen";
-  $("how").textContent = "Sit as you normally would. Setting up.";
+  $("how").textContent = "Sit comfortably. Setting up.";
   do {
     calibration.request(10);
     await countdown(11);
     if (!calibration.calibrated) {
-      $("how").textContent = "Your face was not found. Face the screen in good light. Trying again.";
+      $("how").textContent = "Can't see your face. Find some light. Trying again.";
     }
   } while (!calibration.calibrated);
 
   const trials = order();
   for (let i = 0; i < trials.length; i++) {
     const cue = trials[i];
-    $("step").textContent = `${i + 1} of ${trials.length}`;
+    $("bar").value = i;
+    $("step").textContent = `${i + 1} of ${trials.length}. Get ready`;
     $("cue").textContent = `Next: ${cue.title}`;
     $("how").textContent = cue.how;
     $("read").classList.add("hidden");
@@ -135,6 +137,7 @@ async function run(code) {
     interrupted = document.hidden;
     const before = rows.length;
     $("cue").textContent = cue.title;
+    $("step").textContent = `${i + 1} of ${trials.length}. Go!`;
     $("read").classList.toggle("hidden", cue.id !== "read");
     current = { start: now(), info: { participant: code, trial: i + 1, cue: cue.id, expected: cue.expected } };
     await countdown(TRIAL_S);
@@ -142,13 +145,15 @@ async function run(code) {
     beep();
     if (interrupted) {            // a hidden page samples too slowly: do it again
       rows.length = before;
-      $("how").textContent = "Keep this page on screen. Repeating that one.";
+      $("how").textContent = "Keep this page open. Let's redo that one.";
       await countdown(3);
       i--;
     }
   }
   clearInterval(timer);
-  $("cue").textContent = "All done. Thank you.";
+  $("bar").value = trials.length;
+  $("step").textContent = "";
+  $("cue").textContent = "All done. Thank you!";
   $("how").textContent = `cued_${code}.csv has downloaded.`;
   $("read").classList.add("hidden");
   $("count").textContent = "";
