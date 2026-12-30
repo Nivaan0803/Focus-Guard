@@ -1,0 +1,49 @@
+"""What can the camera see? Scores the cued test (web/cued.html).
+
+Put the downloaded cued_*.csv files in study/cued/, then: python cued_test.py
+
+Fixed before any cued data existed:
+  * The built-in camera and phone rules, unchanged.
+  * A trial is "flagged" when at least 50% of its rows are (the current rule).
+    A 10% threshold, proposed from the thought-probe data, is reported beside it.
+These behaviours are acted, so this is not evidence about real lapses.
+"""
+import csv
+import sys
+from pathlib import Path
+
+from distraction_model import DISTRACTED, HeuristicTree
+
+FOLDER = Path(__file__).resolve().parent / "study" / "cued"
+FEATURES = ("calibrated", "face_visible", "head_pitch", "head_yaw",
+            "iris_delta", "eye_openness", "phone_present")
+THRESHOLDS = (0.5, 0.1)
+
+
+def shares(folder):
+    """{(person, trial): (cue, expected, share of rows the rules flag)}"""
+    rules = HeuristicTree(signals={"phone", "camera"})
+    trials = {}
+    for path in sorted(Path(folder).glob("cued_*.csv")):
+        with open(path, newline="", encoding="utf-8") as handle:
+            for row in csv.DictReader(handle):
+                flagged = rules.predict({n: float(row[n]) for n in FEATURES})[0] == DISTRACTED
+                key = (row["participant"], int(row["trial"]))
+                trials.setdefault(key, (row["cue"], row["expected"], []))[2].append(flagged)
+    return {k: (cue, exp, sum(f) / len(f)) for k, (cue, exp, f) in trials.items()}
+
+
+def main(folder=FOLDER):
+    trials = shares(folder)
+    if not trials:
+        sys.exit(f"No cued_*.csv files in {folder}")
+    print(f"{len({p for p, _ in trials})} people, {len(trials)} trials\n")
+    print(f"{'cue':<8}{'should flag':<13}" + "".join(f"{f'flagged at {t:.0%}':>18}" for t in THRESHOLDS))
+    for cue in sorted({c for c, _, _ in trials.values()}):
+        mine = [(exp, s) for c, exp, s in trials.values() if c == cue]
+        cells = "".join(f"{f'{sum(s >= t for _, s in mine)}/{len(mine)}':>18}" for t in THRESHOLDS)
+        print(f"{cue:<8}{'yes' if mine[0][0] == 'distracted' else 'no':<13}{cells}")
+
+
+if __name__ == "__main__":
+    main()

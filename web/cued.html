@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>FocusGuard cued test</title>
+<link rel="stylesheet" href="assets/style.css">
+<style>
+  #cue { font-size: clamp(2rem, 7vw, 3.4rem); font-weight: 700; margin: 24px 0 8px; }
+  #read { font-size: 1.15rem; max-width: 62ch; margin: 0 auto; text-align: left; }
+  #count { font-family: var(--mono); font-size: 2rem; }
+  #cam { width: 180px; border-radius: 10px; transform: scaleX(-1); }
+  .center { text-align: center; }
+</style>
+</head>
+<body>
+<main class="wrap center" style="padding-top:28px;padding-bottom:48px">
+  <div class="card" id="intro">
+    <h1>Cued test</h1>
+    <p>About 7 minutes. The screen tells you what to do, for 20 seconds at a time.
+       A beep marks the start and end of each one, so keep the sound on.</p>
+    <p>Have your phone, a pen and paper within reach. Ask someone to sit beside you to talk to.</p>
+    <p class="small muted">No video is stored or sent. At the end a file of measurements
+       downloads to this computer. Nothing is uploaded.</p>
+    <p><label>Participant code <input id="code" maxlength="7" placeholder="C01" autocomplete="off"></label></p>
+    <p><label><input type="checkbox" id="ok"> I have signed the consent form for this test
+       (and a parent has too, if I am under 18).</label></p>
+    <button class="primary" id="start">Start</button>
+    <p class="small muted" id="err"></p>
+  </div>
+  <div id="live" class="hidden">
+    <p class="muted" id="step"></p>
+    <p id="cue" aria-live="assertive"></p>
+    <p id="how"></p>
+    <p id="count"></p>
+    <p id="read" class="hidden">Sleep helps the brain store what it learned during the day.
+       While you rest, recent memories are replayed and linked with older ones. Students who
+       sleep well after studying often remember more than those who stay up late. Short breaks
+       help too, because attention fades when one task goes on for a long time. Keep reading
+       this until you hear the beep, and start again from the top if you finish.</p>
+    <video id="cam" playsinline muted></video>
+    <p><button id="save" class="primary hidden">Download the file again</button></p>
+  </div>
+</main>
+<canvas id="work" style="display:none" aria-hidden="true"></canvas>
+<script type="module" src="assets/cued.js"></script>
+</body>
+</html>
