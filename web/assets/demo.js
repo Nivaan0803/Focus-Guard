@@ -11,6 +11,9 @@ import { Calibration } from "../lib/calibrate.js";
 import { loadModel, describeModel, DISTRACTED } from "../lib/tree.js";
 import { ScoreTracker } from "../lib/score.js";
 import { beep, unlock } from "../lib/beep.js";
+import { createRecovery } from "../lib/recovery.js";
+import { createRecap } from "../lib/recap.js";
+import { createRefocus } from "../lib/refocus.js";
 
 const $ = (id) => document.getElementById(id);
 const TICK_MS = 90;
@@ -19,7 +22,39 @@ const camEl = $("cam");
 const workCanvas = $("work");
 const overlay = $("overlay");
 
+/* What happens after a distraction. All of it lives in memory only. */
+const BACK_SECONDS = 2;           // focused this long counts as "back"
+const recap = createRecap($("recap"));
+const recovery = createRecovery($("recovery"), {
+  onFeedback: (agreed) => recap.feedback(agreed),
+});
+const refocus = createRefocus($("refocus"), {
+  onStart: () => { state.episode = null; recovery.hide(); },
+  onEnd: () => { state.score.score = 0; state.score.distractionStarted = null; },
+});
+let episodes = 0;
+
+/* One episode runs from the first "distracted" until focus has held again. */
+function follow(t, banner, reason) {
+  if (banner === "bad") {
+    state.episode ??= { start: state.score.distractionStarted ?? t, reason };
+    state.episode.backSince = null;
+    return;
+  }
+  const ep = state.episode;
+  if (!ep) return;
+  if (banner !== "good") { ep.backSince = null; return; }
+  ep.backSince ??= t;
+  if (t - ep.backSince < BACK_SECONDS) return;
+  const done = { reason: ep.reason, seconds: Math.round(ep.backSince - ep.start) };
+  state.episode = null;
+  recap.addEpisode(done);
+  recovery.show({ ...done, count: ++episodes });
+  refocus.offer();
+}
+
 const state = {
+  episode: null,
   stream: null, face: null, phone: null, model: null,
   calibration: new Calibration(),
   score: new ScoreTracker({ grace: 3, realertSeconds: 0 }),
@@ -68,6 +103,7 @@ function drawOverlay(landmarks, box) {
 }
 
 function tick() {
+  if (refocus.active) return;          // the reset is a pause, not a lapse
   if (!vision.mirrorToCanvas(camEl, workCanvas)) return;
   const t = now();
   const stamp = Math.round(t * 1000);
@@ -132,6 +168,8 @@ function tick() {
     banner.textContent = b === "bad" ? `DISTRACTED — ${reason}`
       : b === "warn" ? `CHECKING — ${reason}`
       : "FOCUSED";
+    recap.tick(t, b === "bad" ? "bad" : "good");
+    follow(t, b, reason);
   }
 
   $("meter").style.width = `${(state.score.score * 100).toFixed(0)}%`;
@@ -157,6 +195,8 @@ async function start() {
   $("start").disabled = true;
   $("start").textContent = "Loading models…";
   unlock();   // must be inside the click, or the first alert is silent
+  recap.reset();
+  episodes = 0;
 
   try {
     state.stream = await vision.openCamera(camEl);
@@ -182,6 +222,9 @@ async function start() {
 function stop() {
   clearInterval(state.timer);
   state.timer = null;
+  state.episode = null;
+  recovery.hide();
+  refocus.close();
   vision.closeCamera(state.stream);
   try { state.face?.close(); state.phone?.close(); } catch { /* already gone */ }
   $("live").classList.add("hidden");
