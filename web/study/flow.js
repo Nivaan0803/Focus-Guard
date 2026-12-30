@@ -1643,7 +1643,7 @@ async function main() {
     ? { participant: resume.participant, condition: resume.condition,
         minutes: resume.minutes, id: resume.id }
     : QUICK
-      // Nothing to choose: recording only, ten minutes.
+      // Nothing to choose: recording only.
       ? { participant: receipt.participant, condition: "label_only",
           minutes: QUICK_MINUTES,
           id: `${receipt.participant}-label_only-${Date.now()}` }

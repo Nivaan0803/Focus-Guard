@@ -1,5 +1,5 @@
 {
-  "version": "isef-v10-2026-12-28",
+  "version": "isef-v11-2026-12-30",
   "title": "Consent to take part in this study",
   "pdf": "consent/isef-informed-consent-v2.pdf",
   "pdfPresent": false,
@@ -14,7 +14,7 @@
   "_pdfStatus": "pdfPresent is FALSE and `pdf` names a file that does not exist yet. The study task has changed more than once (mental arithmetic, then a SART, then order entry, now the participant's own work for about an hour), and lib/pdf.js EMBEDS the attached form into each participant's signed document - so an outdated form would be bound into signed consents describing a task they did not do. It stays detached until an updated ISEF form matching THIS version is approved. REPLACE THE PDF AND SET pdfPresent TO TRUE BEFORE COLLECTING FROM REAL PARTICIPANTS. When you do, also restore the words 'and the attached consent form' to the first statement.",
   "quickSummary": [
     "Purpose: to test whether a regular computer webcam can detect when someone loses focus.",
-    "The session: about 10 minutes. Work on something of your own, such as homework or reading, in your own apps. Keep this page open and visible beside your work.",
+    "The session: about 20 minutes. Work on something of your own, such as homework or reading, in your own apps. Keep this page open and visible beside your work.",
     "Do not try to look focused. Drifting off or checking your phone is fine and expected.",
     "About every minute and a half a chime and a notification ask one question: where was your attention just now? Answer right away and honestly.",
     "Privacy: your video never leaves your computer and your screen is never captured. Only numbers about your face position, phone detection, your answers, the type of work and a random code are sent to the researcher.",
