@@ -6,6 +6,8 @@ Fixed before any cued data existed:
   * The built-in camera and phone rules, unchanged.
   * A trial is "flagged" when at least 50% of its rows are (the current rule).
     A 10% threshold, proposed from the thought-probe data, is reported beside it.
+  * The first 3 seconds of each trial are dropped, to allow for reacting.
+  * Only complete sessions (15 trials) count.
 These behaviours are acted, so this is not evidence about real lapses.
 """
 import csv
@@ -18,18 +20,32 @@ FOLDER = Path(__file__).resolve().parent / "study" / "cued"
 FEATURES = ("calibrated", "face_visible", "head_pitch", "head_yaw",
             "iris_delta", "eye_openness", "phone_present")
 THRESHOLDS = (0.5, 0.1)
+SKIP_SECONDS = 3.0
+TRIALS_PER_PERSON = 15
 
 
 def shares(folder):
     """{(person, trial): (cue, expected, share of rows the rules flag)}"""
     rules = HeuristicTree(signals={"phone", "camera"})
-    trials = {}
+    trials, people = {}, {}
     for path in sorted(Path(folder).glob("cued_*.csv")):
         with open(path, newline="", encoding="utf-8") as handle:
-            for row in csv.DictReader(handle):
-                flagged = rules.predict({n: float(row[n]) for n in FEATURES})[0] == DISTRACTED
-                key = (row["participant"], int(row["trial"]))
-                trials.setdefault(key, (row["cue"], row["expected"], []))[2].append(flagged)
+            rows = list(csv.DictReader(handle))
+        for person in {r["participant"] for r in rows}:
+            mine = [r for r in rows if r["participant"] == person]
+            if people.setdefault(person, mine) != mine:
+                sys.exit(f"Two different files for {person}: keep one ({path.name})")
+    for person, rows in people.items():
+        done = len({r["trial"] for r in rows})
+        if done != TRIALS_PER_PERSON:
+            print(f"Left out {person}: {done} of {TRIALS_PER_PERSON} trials")
+            continue
+        for row in rows:
+            if float(row["elapsed"]) < SKIP_SECONDS:
+                continue
+            flagged = rules.predict({n: float(row[n]) for n in FEATURES})[0] == DISTRACTED
+            key = (person, int(row["trial"]))
+            trials.setdefault(key, (row["cue"], row["expected"], []))[2].append(flagged)
     return {k: (cue, exp, sum(f) / len(f)) for k, (cue, exp, f) in trials.items()}
 
 

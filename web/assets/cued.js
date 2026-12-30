@@ -8,7 +8,7 @@ import { cameraFeatures, poseFromMatrix, irisPosition } from "../lib/features.js
 import { Calibration } from "../lib/calibrate.js";
 import { beep, unlock } from "../lib/beep.js";
 
-const TRIAL_S = 20, READY_S = 4, REPEATS = 3, TICK_MS = 90;
+const TRIAL_S = 20, READY_S = 10, REPEATS = 3, TICK_MS = 90;
 const CUES = [
   { id: "read", expected: "focused", title: "Read the screen", how: "Read the text below." },
   { id: "notes", expected: "focused", title: "Write notes", how: "Copy a few sentences onto paper." },
@@ -17,14 +17,15 @@ const CUES = [
   { id: "leave", expected: "distracted", title: "Leave your seat", how: "Get up and step out of view. Come back at the beep." },
 ];
 const FIELDS = ["participant", "trial", "cue", "expected", "elapsed", "calibrated",
-  "face_visible", "head_pitch", "head_yaw", "iris_delta", "eye_openness", "phone_present"];
+  "face_visible", "head_pitch", "head_yaw", "iris_delta", "eye_openness", "phone_present", "phone_score"];
 
 const $ = (id) => document.getElementById(id);
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const now = () => performance.now() / 1000;
 const rows = [];
 const calibration = new Calibration();
-let face, phone, stream, current = null, frame = 0, phonePresent = 0;
+let face, phone, stream, timer, current = null, frame = 0, stopped = false;
+let phonePresent = 0, phoneScore = 0, agreeing = 0, interrupted = false;
 
 /* Three rounds of all five cues, shuffled, never the same cue twice running. */
 function order() {
@@ -43,7 +44,22 @@ function order() {
   return out;
 }
 
+/* The same threshold and debounce as the study (web/study/flow.js). */
+function readPhone(work, stamp) {
+  try {
+    const top = phone.detectForVideo(work, stamp)?.detections?.[0];
+    phoneScore = Number(top?.categories?.[0]?.score) || 0;
+  } catch { return; /* a dropped frame */ }
+  const wants = phoneScore >= vision.PHONE_PRESENT_THRESHOLD ? 1 : 0;
+  if (wants === phonePresent) { agreeing = 0; return; }
+  if (++agreeing >= (wants ? vision.PHONE_RISE_SAMPLES : vision.PHONE_FALL_SAMPLES)) {
+    phonePresent = wants;
+    agreeing = 0;
+  }
+}
+
 function tick() {
+  if (stream.getVideoTracks()[0]?.readyState !== "live") { cameraLost(); return; }
   const work = $("work");
   if (!vision.mirrorToCanvas($("cam"), work)) return;
   const stamp = Math.round(now() * 1000);
@@ -53,10 +69,7 @@ function tick() {
     landmarks = found?.faceLandmarks?.[0] ?? null;
     matrix = found?.facialTransformationMatrixes?.[0]?.data ?? null;
   } catch { /* a dropped frame */ }
-  if (frame++ % 4 === 0) {
-    try { phonePresent = phone.detectForVideo(work, stamp)?.detections?.length ? 1 : 0; }
-    catch { /* a dropped frame */ }
-  }
+  if (frame++ % 4 === 0) readPhone(work, stamp);
   let cam = { face_visible: 0, calibrated: calibration.calibrated ? 1 : 0,
               head_pitch: 0, head_yaw: 0, iris_delta: 0, eye_openness: 0 };
   if (landmarks) {
@@ -67,16 +80,28 @@ function tick() {
   }
   if (current) {
     rows.push({ ...current.info, elapsed: (now() - current.start).toFixed(2), ...cam,
-                phone_present: phonePresent });
+                phone_present: phonePresent, phone_score: phoneScore.toFixed(2) });
   }
 }
 
 async function countdown(seconds) {
   const end = now() + seconds;
   while (now() < end) {
+    if (stopped) await new Promise(() => {});   // nothing more happens
     $("count").textContent = Math.ceil(end - now());
     await wait(200);
   }
+}
+
+function cameraLost() {
+  clearInterval(timer);
+  stopped = true;
+  current = null;
+  $("cue").textContent = "The camera stopped";
+  $("how").textContent = "This session cannot be used. Reload the page and start again.";
+  $("count").textContent = "";
+  $("step").textContent = "";
+  $("read").classList.add("hidden");
 }
 
 function download(code) {
@@ -93,6 +118,9 @@ async function run(code) {
   do {
     calibration.request(10);
     await countdown(11);
+    if (!calibration.calibrated) {
+      $("how").textContent = "Your face was not found. Face the screen in good light. Trying again.";
+    }
   } while (!calibration.calibrated);
 
   const trials = order();
@@ -104,22 +132,35 @@ async function run(code) {
     $("read").classList.add("hidden");
     await countdown(READY_S);
     beep();
+    interrupted = document.hidden;
+    const before = rows.length;
     $("cue").textContent = cue.title;
     $("read").classList.toggle("hidden", cue.id !== "read");
     current = { start: now(), info: { participant: code, trial: i + 1, cue: cue.id, expected: cue.expected } };
     await countdown(TRIAL_S);
     current = null;
     beep();
+    if (interrupted) {            // a hidden page samples too slowly: do it again
+      rows.length = before;
+      $("how").textContent = "Keep this page on screen. Repeating that one.";
+      await countdown(3);
+      i--;
+    }
   }
+  clearInterval(timer);
   $("cue").textContent = "All done. Thank you.";
   $("how").textContent = `cued_${code}.csv has downloaded.`;
   $("read").classList.add("hidden");
   $("count").textContent = "";
   vision.closeCamera(stream);
   download(code);
+  removeEventListener("beforeunload", warn);
   $("save").classList.remove("hidden");
   $("save").onclick = () => download(code);
 }
+
+const warn = (e) => e.preventDefault();   // leaving loses the whole session
+addEventListener("visibilitychange", () => { if (document.hidden) interrupted = true; });
 
 $("start").addEventListener("click", async () => {
   const code = $("code").value.trim().toUpperCase();
@@ -138,6 +179,7 @@ $("start").addEventListener("click", async () => {
   }
   $("intro").classList.add("hidden");
   $("live").classList.remove("hidden");
-  setInterval(tick, TICK_MS);
+  timer = setInterval(tick, TICK_MS);
+  addEventListener("beforeunload", warn);
   run(code);
 });
