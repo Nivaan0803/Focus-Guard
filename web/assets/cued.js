@@ -13,7 +13,7 @@ const CUES = [
   { id: "read", expected: "focused", title: "Read the screen", how: "Read the words below." },
   { id: "notes", expected: "focused", title: "Write notes", how: "Write anything on your paper." },
   { id: "phone", expected: "distracted", title: "Use your phone", how: "Pick it up. Use it like normal." },
-  { id: "talk", expected: "distracted", title: "Talk to someone", how: "Turn and chat with your friend." },
+  { id: "talk", expected: "distracted", title: "Pretend to chat", how: "Turn to your side and talk, as if someone is there." },
   { id: "leave", expected: "distracted", title: "Leave your seat", how: "Step out of view. Come back at the beep." },
 ];
 const FIELDS = ["participant", "trial", "cue", "expected", "elapsed", "calibrated",
