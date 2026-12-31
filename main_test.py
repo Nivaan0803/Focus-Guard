@@ -38,7 +38,8 @@ HERE = Path(__file__).resolve().parent
 DATA_DIR = HERE / "study" / "by_person"
 OUT_DIR = HERE / "study" / "main_test"
 
-PILOT_CODES = ("T1", "T3", "T9", "P01", "P08")
+# P10 is left out because there is no consent record. Its file is kept.
+PILOT_CODES = ("T1", "T3", "T9", "P01", "P08", "P10")
 FEATURES = ("calibrated", "face_visible", "head_pitch", "head_yaw",
             "iris_delta", "eye_openness", "phone_present")
 # How far from neutral matters, not which side.
