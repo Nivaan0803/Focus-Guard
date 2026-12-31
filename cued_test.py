@@ -8,7 +8,7 @@ Fixed before any cued data existed:
   * A trial is "flagged" when at least 50% of its rows are (the current rule).
     A 10% threshold, proposed from the thought-probe data, is reported beside it.
   * The first 3 seconds of each trial are dropped, to allow for reacting.
-  * Only complete sessions (10 trials) count.
+  * Every finished trial counts, including from people who stopped early.
 These behaviours are acted, so this is not evidence about real lapses.
 """
 import csv
@@ -25,7 +25,6 @@ FEATURES = ("calibrated", "face_visible", "head_pitch", "head_yaw",
             "iris_delta", "eye_openness", "phone_present")
 THRESHOLDS = (0.5, 0.1)
 SKIP_SECONDS = 3.0
-TRIALS_PER_PERSON = 10
 
 
 def fetch(folder=FOLDER):
@@ -58,10 +57,6 @@ def shares(folder):
             if people.setdefault(person, mine) != mine:
                 sys.exit(f"Two different files for {person}: keep one ({path.name})")
     for person, rows in people.items():
-        done = len({r["trial"] for r in rows})
-        if done != TRIALS_PER_PERSON:
-            print(f"Left out {person}: {done} of {TRIALS_PER_PERSON} trials")
-            continue
         for row in rows:
             if float(row["elapsed"]) < SKIP_SECONDS:
                 continue

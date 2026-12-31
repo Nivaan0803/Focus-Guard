@@ -11,6 +11,12 @@ const db = {
     if (text.startsWith("SELECT n FROM cued_runs")) {
       return { rows: runs.filter((r) => r.session === p[0]).map((r) => ({ n: r.n })) };
     }
+    if (text.startsWith("UPDATE cued_runs")) {
+      const [session, json, complete, count] = p;
+      const run = runs.find((r) => r.session === session);
+      if (run.rows.length < count) Object.assign(run, { rows: JSON.parse(json), complete });
+      return { rows: [] };
+    }
     if (text.startsWith("WITH found")) {
       const [key, name, session, complete, json] = p;
       let who = people.find((x) => x.name_key === key);
@@ -39,7 +45,9 @@ const db = {
     }
     if (text.startsWith("SELECT DISTINCT ON")) {
       const first = new Map();
-      for (const r of runs) if (r.complete && !first.has(r.n)) first.set(r.n, r);
+      const rank = (a, b) => (b.complete - a.complete)
+        || (a.complete ? 0 : b.rows.length - a.rows.length) || a.id - b.id;
+      for (const r of [...runs].sort(rank)) if (!first.has(r.n)) first.set(r.n, r);
       return { rows: [...first.values()].sort((a, b) => a.n - b.n) };
     }
     throw new Error("unexpected query: " + text);
@@ -116,7 +124,11 @@ check("header", csv[0] === "participant,trial,cue,expected,elapsed,calibrated,fa
   + "head_pitch,head_yaw,iris_delta,eye_openness,phone_present,phone_score");
 check("first complete run only", csv.filter((l) => l.startsWith("C01,")).length === 10
   && csv.filter((l) => l.startsWith("C01,")).every((l) => l.split(",")[4] === "3"));
-check("incomplete left out", !csv.some((l) => l.startsWith("C03,")));
+await post("Quit Early", 7, [row(1)]);
+await post("Quit Early", 7, [row(1), row(2)]);
+await post("Quit Early", 7, [row(1)]);
+const later = (await call("GET", { token: "test-token" })).body;
+check("quitter kept, longest save wins", later.split("\r\n").filter((l) => l.startsWith("C05,")).length === 2);
 check("no names", !/Ada|Turing|Grace/i.test(csv.join()));
 
 const list = (await call("GET", { token: "test-token", query: { people: "1" } })).body;

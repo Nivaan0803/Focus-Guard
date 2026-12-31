@@ -115,20 +115,22 @@ function download() {
   a.click();
 }
 
+const payload = (name, session) => JSON.stringify({ name, session,
+  rows: rows.map((r) => Object.fromEntries(FIELDS.slice(1).map((f) =>
+    [f, f === "cue" || f === "expected" ? r[f] : Number(r[f])]))) });
+
+const post = (body) => fetch("/api/cued", {
+  method: "POST", headers: { "Content-Type": "application/json" }, body,
+  signal: AbortSignal.timeout(30000),
+});
+
 async function upload(name, session) {
   $("retry").classList.add("hidden");
   $("save").classList.add("hidden");
   $("cue").textContent = "Sending…";
   $("how").textContent = "Keep this page open.";
   try {
-    const sent = rows.map((r) => Object.fromEntries(FIELDS.slice(1).map((f) =>
-      [f, f === "cue" || f === "expected" ? r[f] : Number(r[f])])));
-    const res = await fetch("/api/cued", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name, session, rows: sent }),
-      signal: AbortSignal.timeout(30000),
-    });
+    const res = await post(payload(name, session));
     const { code } = res.ok ? await res.json() : {};
     if (!code) throw new Error("upload failed");
     removeEventListener("beforeunload", warn);
@@ -144,6 +146,7 @@ async function upload(name, session) {
 }
 
 async function run(name) {
+  const session = crypto.randomUUID();   // one per sitting
   $("cue").textContent = "Look at the middle of the screen";
   $("how").textContent = "Sit comfortably. Setting up.";
   do {
@@ -178,6 +181,9 @@ async function run(name) {
       $("how").textContent = "Keep this page open. Let's redo that one.";
       await countdown(3);
       i--;
+    } else {
+      // saved as we go, so someone who stops early still counts
+      post(payload(name, session)).catch(() => {});
     }
   }
   clearInterval(timer);
@@ -186,7 +192,6 @@ async function run(name) {
   $("read").classList.add("hidden");
   $("count").textContent = "";
   vision.closeCamera(stream);
-  const session = crypto.randomUUID();   // same on every retry
   $("retry").onclick = () => upload(name, session);
   $("save").onclick = download;
   upload(name, session);

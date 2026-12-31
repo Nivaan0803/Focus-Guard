@@ -1,7 +1,8 @@
 /* /api/cued - the cued test (web/cued.html).
  *
  * POST {name, session, rows}  -> {code}   no token; idempotent on `session`
- * GET  (export token)         -> CSV: each code's first complete run, no names
+ * GET  (export token)         -> CSV: each code's first complete run, or its
+ *                                longest unfinished one; no names
  * GET  ?people=1 (token)      -> CSV: code, name, first_run_at, runs
  *
  * Names live in cued_people only; cued_runs holds measurements and the number
@@ -84,7 +85,14 @@ async function store(q, { name, key, session, rows }) {
   const complete = new Set(rows.map((r) => r.trial)).size === TRIALS;
   for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
     const seen = await q.query("SELECT n FROM cued_runs WHERE session = $1", [session]);
-    if (seen.rows.length) return seen.rows[0].n;
+    if (seen.rows.length) {
+      // a later save of the same sitting; a late, shorter one changes nothing
+      await q.query(
+        `UPDATE cued_runs SET rows = $2::jsonb, complete = $3::boolean
+         WHERE session = $1 AND jsonb_array_length(rows) < $4::int`,
+        [session, JSON.stringify(rows), complete, rows.length]);
+      return seen.rows[0].n;
+    }
 
     await q.query(
       `WITH found AS (
@@ -161,7 +169,9 @@ export default async function handler(req, res) {
     }
 
     const { rows: runs } = await q.query(
-      `SELECT DISTINCT ON (n) n, rows FROM cued_runs WHERE complete ORDER BY n, id`);
+      `SELECT DISTINCT ON (n) n, rows FROM cued_runs
+       ORDER BY n, complete DESC,
+                CASE WHEN complete THEN 0 ELSE jsonb_array_length(rows) END DESC, id`);
     return send(res, "cued_all.csv", ["participant", ...COLUMNS],
       runs.flatMap((run) => run.rows.map((r) => ({ ...r, participant: codeFor(run.n) }))));
   } catch (err) {

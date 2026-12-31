@@ -22,7 +22,6 @@ def write(folder, name, trials, person="C01"):
 
 
 def read(trials, **files):
-    c.TRIALS_PER_PERSON = len(trials)
     with tempfile.TemporaryDirectory() as tmp:
         write(tmp, "cued_C01.csv", trials)
         for name, more in files.items():
@@ -56,12 +55,9 @@ try:
 except SystemExit:
     pass
 
-# Reaction time is dropped, and an incomplete session is left out.
+# Reaction time is dropped, and someone who stopped after one trial still counts.
 assert read([(1, "read", "focused", [{"elapsed": 1, "face_visible": 0}, {}])])[("C01", 1)][2] == 0
-with tempfile.TemporaryDirectory() as tmp:
-    write(tmp, "cued_C01.csv", first)
-    c.TRIALS_PER_PERSON = 10
-    assert c.shares(tmp) == {}
+assert list(read(first)) == [("C01", 1)]
 
 # The download sends the token, never asks for names, and saves the bytes as sent.
 asked = []
