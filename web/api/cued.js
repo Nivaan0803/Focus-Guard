@@ -1,7 +1,7 @@
 /* /api/cued - the cued test (web/cued.html).
  *
  * POST {name, session, rows, consent} -> {code}   no token; idempotent on `session`
- *      consent is {paper: true} or, signed on screen, {paper: false, adult, parent}
+ *      consent, signed on screen, is {adult, parent}
  * GET  (export token)         -> CSV: each code's first complete run, or its
  *                                longest unfinished one; no names
  * GET  ?people=1 (token)      -> CSV: code, name, first_run_at, runs and who signed
@@ -65,8 +65,7 @@ const isName = (s) => s.length >= 2 && s.length <= 60 && !/\p{Cc}/u.test(s);
 
 /* A minor's own agreement is never enough: a parent's name must come with it. */
 function readConsent(c) {
-  if (c?.paper === true) return { method: "paper", adult: null, parent: null };
-  if (c?.paper !== false || typeof c.adult !== "boolean") return null;
+  if (typeof c?.adult !== "boolean") return null;
   if (c.adult) return { method: "screen", adult: true, parent: null };
   const parent = typeof c.parent === "string" ? tidy(c.parent) : "";
   return isName(parent) ? { method: "screen", adult: false, parent } : null;
@@ -192,11 +191,12 @@ export default async function handler(req, res) {
       const { rows } = await q.query(
         `SELECT p.n, p.name, MIN(r.created_at) AS first_run_at, COUNT(*)::int AS runs,
                 MIN(c.method) AS consent, BOOL_AND(c.adult) AS adult,
-                MIN(c.parent_name) AS parent_name, MIN(c.agreed_at) AS signed_at
+                MIN(c.parent_name) AS parent_name, MIN(c.agreed_at) AS signed_at,
+                MIN(c.version) AS version
          FROM cued_people p JOIN cued_runs r ON r.n = p.n
          LEFT JOIN cued_consent c ON c.session = r.session
          GROUP BY p.n, p.name ORDER BY p.n`);
-      return send(res, "cued_people.csv", ["code", "name", "first_run_at", "runs", "consent", "adult", "parent_name", "signed_at"],
+      return send(res, "cued_people.csv", ["code", "name", "first_run_at", "runs", "consent", "adult", "parent_name", "signed_at", "version"],
         rows.map((r) => ({
           code: codeFor(r.n),
           name: r.name,
@@ -206,6 +206,7 @@ export default async function handler(req, res) {
           adult: r.adult,
           parent_name: r.parent_name,
           signed_at: r.signed_at ? new Date(r.signed_at).toISOString() : "",
+          version: r.version,
         })));
     }
 

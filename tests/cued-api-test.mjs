@@ -50,7 +50,7 @@ const db = {
         const c = signed.find((s) => mine.some((r) => r.session === s.session));
         return { n: x.n, name: x.name, first_run_at: mine[0].created_at, runs: mine.length,
                  consent: c?.method, adult: c?.adult, parent_name: c?.parent_name,
-                 signed_at: c?.agreed_at };
+                 signed_at: c?.agreed_at, version: c && "v" };
       }) };
     }
     if (text.startsWith("SELECT DISTINCT ON")) {
@@ -103,7 +103,7 @@ const row = (trial, extra = {}) => ({
 const full = (extra) => Array.from({ length: 10 }, (_, i) => row(i + 1, extra));
 const uuid = (i) => `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`;
 const post = (name, i, rows = full()) =>
-  call("POST", { body: { name, session: uuid(i), rows, consent: { paper: true } } });
+  call("POST", { body: { name, session: uuid(i), rows, consent: { adult: true } } });
 
 check("first code", (await post("Ada Lovelace", 1, [row(1)])).body.code === "C01");
 check("second code", (await post("=Alan, Turing", 2)).body.code === "C02");
@@ -119,11 +119,11 @@ const bad = [
   { rows: [] }, { rows: Array(3001).fill(row(1)) }, { rows: [row(1, { cue: "nap" })] },
   { rows: [row(1, { head_yaw: null })] }, { rows: [row(1, { head_yaw: Infinity })] },
   { rows: [row(1, { expected: "Ada" })] }, { rows: [row(11)] },
-  { consent: null }, { consent: { paper: false } }, { consent: { paper: false, adult: false } },
-  { consent: { paper: false, adult: false, parent: "" } },
+  { consent: null }, { consent: {} }, { consent: { adult: false } },
+  { consent: { adult: false, parent: "" } },
 ];
 for (const patch of bad) {
-  const r = await call("POST", { body: { name: "Bob Bee", session: uuid(9), rows: full(), consent: { paper: true },
+  const r = await call("POST", { body: { name: "Bob Bee", session: uuid(9), rows: full(), consent: { adult: true },
                                            ...patch } });
   check("rejects " + JSON.stringify(patch).slice(0, 60), r.status === 400);
 }
@@ -145,12 +145,12 @@ check("quitter kept, longest save wins", later.split("\r\n").filter((l) => l.sta
 check("no names", !/Ada|Turing|Grace/i.test(csv.join()));
 
 const list = (await call("GET", { token: "test-token", query: { people: "1" } })).body;
-check("people header", list.startsWith("code,name,first_run_at,runs,consent,adult,parent_name,signed_at\r\n"));
-check("people runs", /C01,Ada Lovelace,[^,]+,3,paper,,,/.test(list));
+check("people header", list.startsWith("code,name,first_run_at,runs,consent,adult,parent_name,signed_at,version\r\n"));
+check("people runs", /C01,Ada Lovelace,[^,]+,3,screen,true,,/.test(list));
 check("formula guarded", list.includes(`C02,"'=Alan, Turing",`));
 
 await call("POST", { body: { name: "Kid One", session: uuid(20), rows: [row(1)],
-  consent: { paper: false, adult: false, parent: "Pat  Parent" } } });
+  consent: { adult: false, parent: "Pat  Parent" } } });
 const after = (await call("GET", { token: "test-token", query: { people: "1" } })).body;
 check("parent recorded", /Kid One,[^,]+,1,screen,false,Pat Parent,/.test(after));
 

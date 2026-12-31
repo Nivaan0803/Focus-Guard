@@ -206,21 +206,18 @@ const picked = (group) => document.querySelector(`input[name=${group}]:checked`)
 /* Returns what to record, or null after saying what is missing. */
 function readConsent(name) {
   const no = (text) => { $("err").textContent = text; return null; };
-  if (!picked("paper")) return no("Answer: did you already sign the paper form?");
-  if (picked("paper") === "yes") return { paper: true };
   if (!picked("age")) return no("Choose your age group.");
   if (!$("agree").checked) return no("Tick the box to agree.");
-  if (picked("age") === "adult") return { paper: false, adult: true };
+  if (picked("age") === "adult") return { adult: true };
   const parent = $("parent").value.trim().replace(/\s+/g, " ");
   if (!parent.includes(" ") || parent.toLowerCase() === name.toLowerCase()) {
     return no("A parent needs to type their own first and last name.");
   }
   if (!$("parent-ok").checked) return no("A parent needs to tick their box.");
-  return { paper: false, adult: false, parent };
+  return { adult: false, parent };
 }
 
 addEventListener("change", () => {
-  $("sign").classList.toggle("hidden", picked("paper") !== "no");
   $("parent-box").classList.toggle("hidden", picked("age") !== "minor");
 });
 
