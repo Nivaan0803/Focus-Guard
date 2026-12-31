@@ -8,7 +8,7 @@ import { cameraFeatures, poseFromMatrix, irisPosition } from "../lib/features.js
 import { Calibration } from "../lib/calibrate.js";
 import { beep, unlock } from "../lib/beep.js";
 
-const TRIAL_S = 15, READY_S = 6, REPEATS = 2, TICK_MS = 90;
+const TRIAL_S = 15, READY_S = 6, REPEATS = 4, TICK_MS = 90;
 const CUES = [
   { id: "read", expected: "focused", title: "Read the screen", how: "Read the words below." },
   { id: "notes", expected: "focused", title: "Write notes", how: "Write anything on your paper." },
@@ -28,7 +28,7 @@ const calibration = new Calibration();
 let face, phone, stream, timer, current = null, frame = 0, stopped = false;
 let phonePresent = 0, phoneScore = 0, agreeing = 0, interrupted = false;
 
-/* Two rounds of all five cues, shuffled, never the same cue twice running. */
+/* Four rounds of all five cues, shuffled, never the same cue twice running. */
 function order() {
   const out = [];
   for (let r = 0; r < REPEATS; r++) {

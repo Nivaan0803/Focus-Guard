@@ -100,7 +100,7 @@ const row = (trial, extra = {}) => ({
   head_pitch: -2, head_yaw: 3, iris_delta: 0.1, eye_openness: 0.3,
   phone_present: 0, phone_score: 0, ...extra,
 });
-const full = (extra) => Array.from({ length: 10 }, (_, i) => row(i + 1, extra));
+const full = (extra) => Array.from({ length: 20 }, (_, i) => row(i + 1, extra));
 const uuid = (i) => `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`;
 const post = (name, i, rows = full()) =>
   call("POST", { body: { name, session: uuid(i), rows, consent: { adult: true } } });
@@ -116,9 +116,9 @@ check("lost race retries", (await post("Grace Hopper", 5)).body.code === "C04");
 
 const bad = [
   { name: "A" }, { name: "x".repeat(61) }, { name: 5 }, { session: "nope" },
-  { rows: [] }, { rows: Array(3001).fill(row(1)) }, { rows: [row(1, { cue: "nap" })] },
+  { rows: [] }, { rows: Array(6001).fill(row(1)) }, { rows: [row(1, { cue: "nap" })] },
   { rows: [row(1, { head_yaw: null })] }, { rows: [row(1, { head_yaw: Infinity })] },
-  { rows: [row(1, { expected: "Ada" })] }, { rows: [row(11)] },
+  { rows: [row(1, { expected: "Ada" })] }, { rows: [row(21)] },
   { consent: null }, { consent: {} }, { consent: { adult: false } },
   { consent: { adult: false, parent: "" } },
 ];
@@ -135,7 +135,7 @@ check("wrong token", (await call("GET", { token: "nope" })).status === 401);
 const csv = (await call("GET", { token: "test-token" })).body.trim().split("\r\n");
 check("header", csv[0] === "participant,trial,cue,expected,elapsed,calibrated,face_visible,"
   + "head_pitch,head_yaw,iris_delta,eye_openness,phone_present,phone_score");
-check("first complete run only", csv.filter((l) => l.startsWith("C01,")).length === 10
+check("first complete run only", csv.filter((l) => l.startsWith("C01,")).length === 20
   && csv.filter((l) => l.startsWith("C01,")).every((l) => l.split(",")[4] === "3"));
 await post("Quit Early", 7, [row(1)]);
 await post("Quit Early", 7, [row(1), row(2)]);

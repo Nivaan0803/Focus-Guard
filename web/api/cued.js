@@ -13,9 +13,9 @@
 
 import { isConfigured, sql, notConfigured, readJsonBody, authorized } from "./_db.js";
 
-const MAX_ROWS = 3000;
-const FORM = "cued-v2-2026-12-30";   // bump when the wording in cued.html changes
-const TRIALS = 10;          // a complete run has this many distinct trials
+const MAX_ROWS = 6000;
+const FORM = "cued-v3-2026-12-31";   // bump when the wording in cued.html changes
+const TRIALS = 20;          // a complete run has this many distinct trials
 const MAX_ABS = 1e6;        // no measurement comes anywhere near this
 const ATTEMPTS = 25;        // each lost race for a number costs one
 const CUES = new Set(["read", "notes", "phone", "talk", "leave"]);
