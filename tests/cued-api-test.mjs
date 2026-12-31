@@ -2,12 +2,19 @@
  * the queries' effects, so it does not prove the SQL is valid Postgres. */
 import { readFileSync } from "fs";
 
-const people = [], runs = [];
+const people = [], runs = [], signed = [];
 let steal = false;          // simulate another request taking the next number
 
 const db = {
   async query(text, p = []) {
     if (text.startsWith("CREATE TABLE")) return { rows: [] };
+    if (text.startsWith("INSERT INTO cued_consent")) {
+      const [session, method, adult, parent_name] = p;
+      if (!signed.some((c) => c.session === session)) {
+        signed.push({ session, method, adult, parent_name, agreed_at: new Date() });
+      }
+      return { rows: [] };
+    }
     if (text.startsWith("SELECT n FROM cued_runs")) {
       return { rows: runs.filter((r) => r.session === p[0]).map((r) => ({ n: r.n })) };
     }
@@ -40,7 +47,10 @@ const db = {
     if (text.startsWith("SELECT p.n")) {
       return { rows: [...people].sort((a, b) => a.n - b.n).map((x) => {
         const mine = runs.filter((r) => r.n === x.n);
-        return { n: x.n, name: x.name, first_run_at: mine[0].created_at, runs: mine.length };
+        const c = signed.find((s) => mine.some((r) => r.session === s.session));
+        return { n: x.n, name: x.name, first_run_at: mine[0].created_at, runs: mine.length,
+                 consent: c?.method, adult: c?.adult, parent_name: c?.parent_name,
+                 signed_at: c?.agreed_at };
       }) };
     }
     if (text.startsWith("SELECT DISTINCT ON")) {
@@ -93,7 +103,7 @@ const row = (trial, extra = {}) => ({
 const full = (extra) => Array.from({ length: 10 }, (_, i) => row(i + 1, extra));
 const uuid = (i) => `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`;
 const post = (name, i, rows = full()) =>
-  call("POST", { body: { name, session: uuid(i), rows } });
+  call("POST", { body: { name, session: uuid(i), rows, consent: { paper: true } } });
 
 check("first code", (await post("Ada Lovelace", 1, [row(1)])).body.code === "C01");
 check("second code", (await post("=Alan, Turing", 2)).body.code === "C02");
@@ -109,9 +119,12 @@ const bad = [
   { rows: [] }, { rows: Array(3001).fill(row(1)) }, { rows: [row(1, { cue: "nap" })] },
   { rows: [row(1, { head_yaw: null })] }, { rows: [row(1, { head_yaw: Infinity })] },
   { rows: [row(1, { expected: "Ada" })] }, { rows: [row(11)] },
+  { consent: null }, { consent: { paper: false } }, { consent: { paper: false, adult: false } },
+  { consent: { paper: false, adult: false, parent: "" } },
 ];
 for (const patch of bad) {
-  const r = await call("POST", { body: { name: "Bob Bee", session: uuid(9), rows: full(), ...patch } });
+  const r = await call("POST", { body: { name: "Bob Bee", session: uuid(9), rows: full(), consent: { paper: true },
+                                           ...patch } });
   check("rejects " + JSON.stringify(patch).slice(0, 60), r.status === 400);
 }
 check("nothing stored for bad input", runs.length === 6);
@@ -132,9 +145,14 @@ check("quitter kept, longest save wins", later.split("\r\n").filter((l) => l.sta
 check("no names", !/Ada|Turing|Grace/i.test(csv.join()));
 
 const list = (await call("GET", { token: "test-token", query: { people: "1" } })).body;
-check("people header", list.startsWith("code,name,first_run_at,runs\r\n"));
-check("people runs", /C01,Ada Lovelace,[^,]+,3\r\n/.test(list));
+check("people header", list.startsWith("code,name,first_run_at,runs,consent,adult,parent_name,signed_at\r\n"));
+check("people runs", /C01,Ada Lovelace,[^,]+,3,paper,,,/.test(list));
 check("formula guarded", list.includes(`C02,"'=Alan, Turing",`));
+
+await call("POST", { body: { name: "Kid One", session: uuid(20), rows: [row(1)],
+  consent: { paper: false, adult: false, parent: "Pat  Parent" } } });
+const after = (await call("GET", { token: "test-token", query: { people: "1" } })).body;
+check("parent recorded", /Kid One,[^,]+,1,screen,false,Pat Parent,/.test(after));
 
 console.log(`${checks - failed}/${checks} checks passed`);
 process.exit(failed ? 1 : 0);

@@ -14,6 +14,9 @@
   #count { font-family: var(--mono); font-size: 2rem; }
   #cam { width: 180px; border-radius: 10px; transform: scaleX(-1); }
   .center { text-align: center; }
+  .pick { display: flex; gap: 10px; align-items: flex-start; font-weight: 400; text-align: left; margin: 10px 0; }
+  .pick input { width: 20px; height: 20px; flex: none; }
+  .terms { text-align: left; max-height: 240px; overflow-y: auto; border: 1px solid #8886; border-radius: 10px; padding: 0 14px; }
 </style>
 </head>
 <body>
@@ -26,9 +29,40 @@
     <p class="small muted">No video or photo is stored or sent. Your measurements and name are
        sent to the researcher after each step, so they are kept if you stop early. Your name is kept separately from the measurements.</p>
     <p><label>Your name <input id="name" maxlength="80" placeholder="First and last" autocomplete="name"></label></p>
-    <p><label><input type="checkbox" id="ok"> I signed the paper form Nivaan gave me
-       (and my parent did too, if I am under 18).</label></p>
-    <p class="small muted">No form yet? Ask Nivaan for it before you start.</p>
+    <p><strong>Did you already sign the paper form?</strong></p>
+    <label class="pick"><input type="radio" name="paper" value="yes">
+      Yes (and my parent did too, if I am under 18)</label>
+    <label class="pick"><input type="radio" name="paper" value="no"> No, sign here</label>
+    <div id="sign" class="hidden">
+      <div class="terms">
+        <p><strong>FocusGuard cued test.</strong> Researcher: Nivaan Debnath,
+          nivaandebnath@gmail.com. Sponsor: Punam Singh.</p>
+        <p><strong>What you do (about 4 minutes):</strong> follow the screen: read, copy notes,
+          use your phone, talk to a helper, leave your seat. You act these on purpose, to see
+          what a webcam can notice.</p>
+        <p><strong>What is saved:</strong> your name, a parent's name if you give one, and the
+          action, timing, and numbers about your face, head, eyes and whether a phone is seen.
+          No video, photos, sound or screen content. Names are stored separately from the
+          measurements. The researcher, others with access to the project database and its
+          hosting provider can see or hold them. Web hosts may log your IP address.</p>
+        <p><strong>Risks:</strong> tripping when you leave your seat, feeling awkward, mild eye
+          strain or boredom. You may not benefit.</p>
+        <p><strong>Your choice:</strong> it is voluntary. Skip it or stop any time with no
+          consequences. If you stop early, the finished turns are kept unless you ask for them
+          to be deleted. To have your name and measurements deleted, ask the researcher.</p>
+      </div>
+      <label class="pick"><input type="radio" name="age" value="adult"> I am 18 or older</label>
+      <label class="pick"><input type="radio" name="age" value="minor"> I am under 18</label>
+      <label class="pick"><input type="checkbox" id="agree"> I read this and agree to take part.
+        My name above is my signature.</label>
+      <div id="parent-box" class="hidden">
+        <p><strong>Parent or guardian:</strong> read the box above, then fill this in yourself.</p>
+        <p><input id="parent" maxlength="80" placeholder="Parent's first and last name"
+             aria-label="Parent's first and last name" autocomplete="off"></p>
+        <label class="pick"><input type="checkbox" id="parent-ok"> I am the parent or guardian
+          and I give permission. My typed name is my signature.</label>
+      </div>
+    </div>
     <button class="primary" id="start">Start</button>
     <p class="small muted" id="err"></p>
   </div>

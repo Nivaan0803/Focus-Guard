@@ -23,6 +23,7 @@ const $ = (id) => document.getElementById(id);
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const now = () => performance.now() / 1000;
 const rows = [];
+let consent = null;          // how this sitting was agreed to
 const calibration = new Calibration();
 let face, phone, stream, timer, current = null, frame = 0, stopped = false;
 let phonePresent = 0, phoneScore = 0, agreeing = 0, interrupted = false;
@@ -115,7 +116,7 @@ function download() {
   a.click();
 }
 
-const payload = (name, session) => JSON.stringify({ name, session,
+const payload = (name, session) => JSON.stringify({ name, session, consent,
   rows: rows.map((r) => Object.fromEntries(FIELDS.slice(1).map((f) =>
     [f, f === "cue" || f === "expected" ? r[f] : Number(r[f])]))) });
 
@@ -200,10 +201,34 @@ async function run(name) {
 const warn = (e) => e.preventDefault();   // leaving loses the whole session
 addEventListener("visibilitychange", () => { if (document.hidden) interrupted = true; });
 
+const picked = (group) => document.querySelector(`input[name=${group}]:checked`)?.value;
+
+/* Returns what to record, or null after saying what is missing. */
+function readConsent(name) {
+  const no = (text) => { $("err").textContent = text; return null; };
+  if (!picked("paper")) return no("Answer: did you already sign the paper form?");
+  if (picked("paper") === "yes") return { paper: true };
+  if (!picked("age")) return no("Choose your age group.");
+  if (!$("agree").checked) return no("Tick the box to agree.");
+  if (picked("age") === "adult") return { paper: false, adult: true };
+  const parent = $("parent").value.trim().replace(/\s+/g, " ");
+  if (!parent.includes(" ") || parent.toLowerCase() === name.toLowerCase()) {
+    return no("A parent needs to type their own first and last name.");
+  }
+  if (!$("parent-ok").checked) return no("A parent needs to tick their box.");
+  return { paper: false, adult: false, parent };
+}
+
+addEventListener("change", () => {
+  $("sign").classList.toggle("hidden", picked("paper") !== "no");
+  $("parent-box").classList.toggle("hidden", picked("age") !== "minor");
+});
+
 $("start").addEventListener("click", async () => {
   const name = $("name").value.trim().replace(/\s+/g, " ");
   if (!name.includes(" ")) { $("err").textContent = "Enter your first and last name."; return; }
-  if (!$("ok").checked) { $("err").textContent = "Sign the consent form first, then tick the box."; return; }
+  consent = readConsent(name);
+  if (!consent) return;
   unlock();
   $("start").disabled = true;
   $("err").textContent = "Loading…";
