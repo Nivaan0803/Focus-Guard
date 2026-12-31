@@ -54,7 +54,13 @@ def main() -> int:
         URL, headers={"Authorization": f"Bearer {study.read_token(study.ENV_FILE)}"})
     with urllib.request.urlopen(request, timeout=60) as response:
         people = list(csv.DictReader(io.StringIO(response.read().decode("utf-8"))))
-    signed = [p for p in people if p.get("consent") == "screen"]
+    # Only the current wording can be reproduced from the page.
+    current = re.search(r'const FORM = "([^"]+)"',
+                        (ROOT / "web" / "api" / "cued.js").read_text(encoding="utf-8")).group(1)
+    signed = [p for p in people if p.get("consent") == "screen" and p["version"] == current]
+    for p in people:
+        if p.get("consent") == "screen" and p["version"] != current:
+            print(f"{p['code']} signed older wording ({p['version']}); no PDF made. It is in git history.")
     if not signed:
         print("No signed forms yet.")
         return 0
