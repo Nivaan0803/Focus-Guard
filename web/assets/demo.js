@@ -8,7 +8,7 @@
 import * as vision from "../lib/vision.js";
 import { cameraFeatures, poseFromMatrix, irisPosition } from "../lib/features.js";
 import { Calibration } from "../lib/calibrate.js";
-import { DecisionTree } from "../lib/decisiontree.js";
+import { DecisionTree, measureLight } from "../lib/decisiontree.js";
 import { beep, unlock } from "../lib/beep.js";
 import { createRecovery } from "../lib/recovery.js";
 import { createRecap } from "../lib/recap.js";
@@ -63,6 +63,16 @@ const state = {
 };
 
 const now = () => performance.now() / 1000;
+
+/* A thumbnail is enough to judge brightness, and cheap to read every frame. */
+const thumb = document.createElement("canvas");
+thumb.width = 32;
+thumb.height = 18;
+const thumbContext = thumb.getContext("2d", { willReadFrequently: true });
+function frameLight() {
+  thumbContext.drawImage(workCanvas, 0, 0, thumb.width, thumb.height);
+  return measureLight(thumbContext.getImageData(0, 0, thumb.width, thumb.height).data);
+}
 
 function drawOverlay(landmarks, box) {
   const w = workCanvas.width, h = workCanvas.height;
@@ -129,6 +139,7 @@ function tick() {
   const cal = state.calibration;
   const result = state.tree.update({
     calibrated: cal.calibrated,
+    light: frameLight(),
     face: Boolean(cam.face_visible),
     pitch: cam.head_pitch, yaw: cam.head_yaw, iris: cam.iris_delta,
     phoneScore,
