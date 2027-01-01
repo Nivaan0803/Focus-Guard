@@ -14,6 +14,11 @@ const WHAT = {
 /* The trained tree reports reasons such as "head yaw (deg) 30.00 > 22.00".
  * Map those onto the plain reasons by the feature they start with. */
 const TRAINED = [
+  ["using a phone", "phone in view"],
+  ["looking down", "looking away from screen"],
+  ["looking up", "looking away from screen"],
+  ["eyes off", "looking away from screen"],
+  ["head turned", "looking away from screen"],
   ["phone present", "phone in view"],
   ["face visible", "face not visible"],
   ["head ", "looking away from screen"],

@@ -18,6 +18,15 @@
   .sigs b { display: block; font-size: .72rem; text-transform: uppercase;
             letter-spacing: .05em; color: var(--mute); }
   .sigs span { font-family: var(--mono); font-size: 1.05rem; }
+  #tree { list-style: none; margin: 0; padding: 0; }
+  #tree li { display: grid; grid-template-columns: 6em 1fr; gap: 12px; padding: 10px 0;
+             border-bottom: 1px solid var(--line); }
+  #tree .tag { font-weight: 700; font-size: .72rem; text-align: center; align-self: start;
+               border-radius: 6px; padding: 3px 0; background: var(--field); color: var(--mute); }
+  #tree .pass .tag { background: #2e9e44; color: #fff; }
+  #tree .wait .tag { background: #ffd43b; color: #111; }
+  #tree .fail .tag { background: #d63a2f; color: #fff; }
+  #tree small { display: block; color: var(--mute); }
 </style>
 </head>
 <body>
@@ -38,10 +47,17 @@
     <p class="banner" id="verdict">Starting&hellip;</p>
     <div id="recovery"></div>
     <div id="refocus"></div>
-    <div class="meter" style="margin:12px 0 16px"><span id="meter"></span></div>
+    <p class="muted" id="why" style="margin:8px 0 14px" aria-live="polite"></p>
     <div class="stage">
       <video id="cam" playsinline muted></video>
       <canvas id="overlay"></canvas>
+    </div>
+    <div class="card" style="margin-top:16px">
+      <h2 style="margin-top:0">How it decided</h2>
+      <ol id="tree"></ol>
+      <p class="small muted">Every check runs on every frame. If it cannot see enough, it says
+         &ldquo;Can&rsquo;t tell&rdquo; instead of guessing. It judges what a camera can see,
+         not what you are thinking. The limits are hand-set and not yet tested on people.</p>
     </div>
     <div id="recap" style="margin-top:16px"></div>
     <div class="card" style="margin-top:16px">
@@ -53,9 +69,7 @@
         <div><b>Face</b><span id="s-face">&mdash;</span></div>
         <div><b>Phone</b><span id="s-phone">&mdash;</span></div>
         <div><b>This tab</b><span id="s-tab">&mdash;</span></div>
-        <div><b>Score</b><span id="s-score">&mdash;</span></div>
       </div>
-      <p class="small muted" style="margin:14px 0 0" id="model"></p>
       <div class="row" style="margin-top:12px">
         <button id="recal">Recalibrate</button>
         <button id="stop">Stop and release the camera</button>

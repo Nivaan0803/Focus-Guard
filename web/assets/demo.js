@@ -8,8 +8,7 @@
 import * as vision from "../lib/vision.js";
 import { cameraFeatures, poseFromMatrix, irisPosition } from "../lib/features.js";
 import { Calibration } from "../lib/calibrate.js";
-import { loadModel, describeModel, DISTRACTED } from "../lib/tree.js";
-import { ScoreTracker } from "../lib/score.js";
+import { DecisionTree } from "../lib/decisiontree.js";
 import { beep, unlock } from "../lib/beep.js";
 import { createRecovery } from "../lib/recovery.js";
 import { createRecap } from "../lib/recap.js";
@@ -30,14 +29,14 @@ const recovery = createRecovery($("recovery"), {
 });
 const refocus = createRefocus($("refocus"), {
   onStart: () => { state.episode = null; recovery.hide(); },
-  onEnd: () => { state.score.score = 0; state.score.distractionStarted = null; },
+  onEnd: () => { state.tree.reset(); },
 });
 let episodes = 0;
 
 /* One episode runs from the first "distracted" until focus has held again. */
-function follow(t, banner, reason) {
+function follow(t, banner, reason, since) {
   if (banner === "bad") {
-    state.episode ??= { start: state.score.distractionStarted ?? t, reason };
+    state.episode ??= { start: since, reason };
     state.episode.backSince = null;
     return;
   }
@@ -55,25 +54,15 @@ function follow(t, banner, reason) {
 
 const state = {
   episode: null,
-  stream: null, face: null, phone: null, model: null,
+  stream: null, face: null, phone: null,
   calibration: new Calibration(),
-  score: new ScoreTracker({ grace: 3, realertSeconds: 0 }),
+  tree: new DecisionTree(),
+  wasDistracted: false,
   timer: null,
-  lastKey: performance.now() / 1000,
-  lastPointer: performance.now() / 1000,
-  tabSwitches: [],
-  currentTabStarted: performance.now() / 1000,
   phoneBox: null,
 };
 
 const now = () => performance.now() / 1000;
-
-addEventListener("keydown", () => { state.lastKey = now(); }, { passive: true });
-addEventListener("pointermove", () => { state.lastPointer = now(); }, { passive: true });
-addEventListener("visibilitychange", () => {
-  state.tabSwitches.push(now());
-  state.currentTabStarted = now();
-});
 
 function drawOverlay(landmarks, box) {
   const w = workCanvas.width, h = workCanvas.height;
@@ -108,7 +97,7 @@ function tick() {
   const t = now();
   const stamp = Math.round(t * 1000);
 
-  let landmarks = null, matrix = null, box = null, phonePresent = 0;
+  let landmarks = null, matrix = null, box = null, phoneScore = 0;
   try {
     const fr = state.face.detectForVideo(workCanvas, stamp);
     if (fr && fr.faceLandmarks && fr.faceLandmarks.length) {
@@ -120,8 +109,8 @@ function tick() {
   try {
     const pr = state.phone.detectForVideo(workCanvas, stamp);
     if (pr && pr.detections && pr.detections.length) {
-      phonePresent = 1;
-      box = pr.detections[0].boundingBox;
+      phoneScore = pr.detections[0].categories?.[0]?.score ?? 0;
+      if (phoneScore >= state.tree.limits.phoneScore) box = pr.detections[0].boundingBox;
     }
   } catch { /* ditto */ }
 
@@ -135,54 +124,70 @@ function tick() {
             head_pitch: 0, head_yaw: 0, iris_delta: 0, eye_openness: 0 };
   }
 
-  state.tabSwitches = state.tabSwitches.filter((s) => t - s <= 60);
-  const onTask = document.hasFocus() && !document.hidden;
-
-  const features = {
-    task_tab_active: onTask ? 1 : 0,
-    tab_switches_per_min: state.tabSwitches.length,
-    time_on_current_tab: t - state.currentTabStarted,
-    keyboard_inactivity: t - state.lastKey,
-    mouse_inactivity: t - state.lastPointer,
-    ...cam,
-    phone_present: phonePresent,
-  };
-
-  const [verdict, , reason] = state.model.predict(features);
-  state.score.update(verdict, t, 0);
-  if (state.score.shouldAlert(t, reason)) beep();
-
   drawOverlay(landmarks, box);
 
   const cal = state.calibration;
+  const result = state.tree.update({
+    calibrated: cal.calibrated,
+    face: Boolean(cam.face_visible),
+    pitch: cam.head_pitch, yaw: cam.head_yaw, iris: cam.iris_delta,
+    phoneScore,
+    phoneY: box ? (box.originY + box.height / 2) / workCanvas.height : 1,
+  }, t);
+  showTree(result.steps);
+
   const banner = $("verdict");
   if (cal.calibrating) {
+    state.tree.reset();
     banner.className = "banner warn";
     banner.textContent = `CALIBRATING — look at your screen: ${cal.remaining.toFixed(1)}s`;
-  } else if (!cal.calibrated) {
-    banner.className = "banner warn";
-    banner.textContent = "NOT CALIBRATED — press Recalibrate";
+    $("why").textContent = "";
   } else {
-    const b = state.score.bannerState(t, { taskTabActive: onTask });
-    banner.className = `banner ${b}`;
-    banner.textContent = b === "bad" ? `DISTRACTED — ${reason}`
-      : b === "warn" ? `CHECKING — ${reason}`
-      : "FOCUSED";
-    recap.tick(t, b === "bad" ? "bad" : "good");
-    follow(t, b, reason);
+    const [level, title] = LOOK[result.outcome];
+    banner.className = `banner ${level}`;
+    banner.textContent = title;
+    $("why").textContent = `Because: ${result.reason}.`;
+    const distracted = result.outcome === "distracted";
+    if (distracted && !state.wasDistracted) beep();
+    state.wasDistracted = distracted;
+    if (result.outcome !== "unsure") {
+      recap.tick(t, distracted ? "bad" : "good");
+      follow(t, level, result.reason, result.since);
+    }
   }
 
-  $("meter").style.width = `${(state.score.score * 100).toFixed(0)}%`;
-  $("meter").style.background = state.score.meterColor;
+  $("s-pitch").textContent = `${Math.abs(cam.head_pitch).toFixed(0)}° ${cam.head_pitch < 0 ? "down" : "up"}`;
+  $("s-yaw").textContent = `${Math.abs(cam.head_yaw).toFixed(0)}°`;
+  $("s-iris").textContent = cam.iris_delta.toFixed(2);
+  $("s-open").textContent = cam.eye_openness.toFixed(2);
+  $("s-face").textContent = cam.face_visible ? "visible" : "not visible";
+  $("s-phone").textContent = box ? "detected" : "none";
+  $("s-tab").textContent = document.hidden ? "hidden" : "open";
+}
 
-  $("s-pitch").textContent = `${features.head_pitch >= 0 ? "+" : ""}${features.head_pitch.toFixed(0)}°`;
-  $("s-yaw").textContent = `${features.head_yaw >= 0 ? "+" : ""}${features.head_yaw.toFixed(0)}°`;
-  $("s-iris").textContent = features.iris_delta.toFixed(2);
-  $("s-open").textContent = features.eye_openness.toFixed(2);
-  $("s-face").textContent = features.face_visible ? "visible" : "not visible";
-  $("s-phone").textContent = phonePresent ? "detected" : "none";
-  $("s-tab").textContent = onTask ? "focused" : "away";
-  $("s-score").textContent = state.score.score.toFixed(2);
+const LOOK = {
+  focused: ["good", "FOCUSED"],
+  checking: ["warn", "CHECKING"],
+  distracted: ["bad", "DISTRACTED"],
+  unsure: ["warn", "CAN’T TELL"],
+};
+const TAGS = { pass: "PASS", wait: "CHECKING", fail: "FLAG", skip: "SKIPPED" };
+
+/* The rows are made once and then only their text changes. */
+function showTree(steps) {
+  const list = $("tree");
+  while (list.children.length < steps.length) {
+    const li = document.createElement("li");
+    li.innerHTML = '<span class="tag"></span><span><span></span><small></small></span>';
+    list.append(li);
+  }
+  steps.forEach((step, i) => {
+    const li = list.children[i];
+    li.className = step.state;
+    li.firstChild.textContent = TAGS[step.state];
+    li.lastChild.firstChild.textContent = `${i + 1}. ${step.question}`;
+    li.lastChild.lastChild.textContent = step.answer;
+  });
 }
 
 async function start() {
@@ -200,10 +205,9 @@ async function start() {
 
   try {
     state.stream = await vision.openCamera(camEl);
-    [state.face, state.phone, state.model] = await Promise.all([
+    [state.face, state.phone] = await Promise.all([
       vision.createFaceLandmarker(),
       vision.createPhoneDetector(),
-      loadModel(),
     ]);
   } catch (e) {
     err.textContent = e.message;
@@ -214,7 +218,8 @@ async function start() {
 
   $("intro").classList.add("hidden");
   $("live").classList.remove("hidden");
-  $("model").textContent = `Model: ${describeModel(state.model)}.`;
+  state.tree.reset();
+  state.wasDistracted = false;
   state.calibration.request(10);
   state.timer = setInterval(tick, TICK_MS);
 }
