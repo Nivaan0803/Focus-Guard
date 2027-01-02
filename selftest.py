@@ -31,7 +31,7 @@ def collect(downloads, folder):
     """Copy new downloads into study/selftest/. The originals are left alone."""
     folder.mkdir(parents=True, exist_ok=True)
     for path in Path(downloads).glob("selftest_*.csv"):
-        if not (folder / path.name).exists():
+        if not (folder / path.name).exists() and not (folder / "practice" / path.name).exists():
             shutil.copy2(path, folder / path.name)
 
 

@@ -11,8 +11,7 @@
 
 export const LIMITS = Object.freeze({
   phoneScore: 0.45,   // how sure the detector must be
-  phoneSeconds: 2,    // phone held up this long
-  phoneHeldBelow: 0.7, // box centre above this share of the picture = held up
+  phoneSeconds: 2,    // phone in view this long
   goneSeconds: 3,     // no face this long
   yaw: 22, turnSeconds: 3,
   pitch: 18, upSeconds: 3, downSeconds: 20, // down is allowed longer: notes
@@ -61,8 +60,8 @@ export class DecisionTree {
     return 0;
   }
 
-  /* sample: {calibrated, face, pitch, yaw, iris, phoneScore, phoneY}
-   * light is from measureLight; pitch is below zero when looking down; phoneY is 0 (top) to 1 (bottom).
+  /* sample: {calibrated, face, pitch, yaw, iris, phoneScore}
+   * light is from measureLight; pitch is below zero when looking down.
    * Returns {outcome, reason, since, steps:[{id, question, answer, state}]}. */
   update(sample, t) {
     const L = this.limits;
@@ -106,10 +105,10 @@ export class DecisionTree {
     const blind = Boolean(problem) || (!sample.face && Boolean(weak));
 
     // 2. A phone can be judged even with no face in the picture.
-    const seen = sample.phoneScore >= L.phoneScore;
-    const heldUp = seen && sample.phoneY <= L.phoneHeldBelow;
-    judge("phone", "Is a phone being held up?", heldUp, "yes", L.phoneSeconds, "using a phone",
-      seen ? "a phone is visible but low, so not counted" : "no phone");
+    // Wherever it is in the picture: people often hold a phone low, and height
+    // cannot tell that apart from one lying on the desk, which is counted too.
+    judge("phone", "Is a phone in view?", sample.phoneScore >= L.phoneScore, "yes",
+      L.phoneSeconds, "using a phone", "no phone");
 
     // 3. Is there a face to judge?
     if (blind) skip("gone", "Has the face left the picture?", "lighting is too poor to say");

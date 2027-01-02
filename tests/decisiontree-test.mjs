@@ -28,7 +28,7 @@ check("black frame measured", measureLight(pixels(0)).mean === 0);
 check("white frame measured", measureLight(pixels(255)).white === 1);
 check("phone not counted at once", hold({ phoneScore: 0.8, phoneY: 0.4 }, 1).outcome === "checking");
 check("phone held up", hold({ phoneScore: 0.8, phoneY: 0.4 }, 3).reason === "using a phone");
-check("phone low on the desk ignored", hold({ phoneScore: 0.8, phoneY: 0.9 }, 10).outcome === "focused");
+check("phone held low still counts", hold({ phoneScore: 0.8, phoneY: 0.9 }, 10).reason === "using a phone");
 check("weak phone ignored", hold({ phoneScore: 0.3, phoneY: 0.4 }, 10).outcome === "focused");
 check("short head turn", hold({ yaw: 40 }, 2).outcome === "checking");
 check("long head turn", hold({ yaw: -40 }, 4).reason === "head turned away");
